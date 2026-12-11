@@ -242,25 +242,41 @@ function ScanIntro(id) {
     <div class="card paper"><p>一、站在「${r.name}」裡，手機直立、鏡頭朝前。<br>二、按下開始，慢慢轉身環視：地板、每面牆、床櫃桌椅都要掃到，掃過的地方會長出金色網格。<br>三、掃好按「完成掃描」，3D 雷達會把整個房間連同顏色立體重現。</p></div>
     <p class="dim">有光達的 iPhone（Pro 系列）會掃出完整的立體房間；其他 iPhone 會掃成彩色點雲。相機影像只在手機上處理，不錄影、不上傳。</p>
     <p class="hint" id="hint"></p>
+    <p class="hint" id="scanStep" style="text-align:center;min-height:1.2em"></p>
     <button class="btn" id="go">開始 3D 雷達掃描</button>
     <button class="btn ghost" id="back">‹ 返回</button>
   `);
   $('#back').onclick = () => go(Room, id);
   $('#go').onclick = async () => {
-    Sound.init(); await Motion.enable();
+    const st = $('#scanStep'), step = t => { if (st) st.textContent = t; };
+    const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('__timeout'), ms))]);
+    Sound.init();
+    step('準備感測器…');
+    await within(Motion.enable(), 3000);
     const north = Motion.compass;
     const rs = RS();
     if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請回報開發者'); return go(DemoScan, id); }
     $('#go').disabled = true;
+    step('正在開啟相機…');
+    // 相機畫面 5 秒內沒出來：問原生端卡在哪一步，顯示出來並讓按鈕可以再按
+    const watch = setTimeout(async () => {
+      let info = null; try { info = await within(rs.info(), 2000); } catch (e) { info = { step: '查詢失敗：' + (e?.message || e) }; }
+      const where = info === '__timeout' ? '原生端沒有回應' : (info?.step || '不明');
+      step('相機沒有打開（' + where + '），請截圖這行給開發者，再按一次試試');
+      $('#go').disabled = false;
+    }, 5000);
     try {
       const res = await rs.scan({ id });
+      clearTimeout(watch); step('');
       toast('正在建立 3D 房間…');
       await buildRoom(r, res, north); save();
       Sound.bowl(174, 0.4); buzz([200, 100, 200]);
       go(ScanResult, id);
     } catch (e) {
+      clearTimeout(watch);
       $('#go').disabled = false;
       const m = String((e && (e.code || e.message)) || e);
+      step(/cancel/i.test(m) ? '' : '掃描失敗：' + m.slice(0, 80));
       if (!/cancel/i.test(m)) toast('掃描沒有完成，請再試一次（' + m.slice(0, 60) + '）');
     }
   };

@@ -48,12 +48,14 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
     @objc func info(_ call: CAPPluginCall) {
         var r: [String: Any] = ["lidar": RoomScanPlugin.hasLidar, "arkit": ARWorldTrackingConfiguration.isSupported]
         if let c = CrashLog.take() { r["lastCrash"] = c }
+        r["step"] = CrashLog.crumb
         call.resolve(r)
     }
 
     @objc func scan(_ call: CAPPluginCall) {
         guard let id = call.getString("id"), !id.isEmpty else { call.reject("missing id"); return }
         let forcePoints = call.getBool("forcePoints") ?? false
+        CrashLog.crumb = "收到 scan 呼叫"
         DispatchQueue.main.async {
             CrashLog.crumb = "scan 開始（光達：\(RoomScanPlugin.hasLidar)）"
             self.stopTrackingSession()
@@ -62,9 +64,11 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
                 if let r = result { call.resolve(r) } else { call.reject("cancelled", "CANCELLED") }
             }
             vc.modalPresentationStyle = .fullScreen
-            guard let host = self.bridge?.viewController else { call.reject("no view controller"); return }
-            CrashLog.crumb = "開啟掃描畫面"
-            host.present(vc, animated: true)
+            guard var host = self.bridge?.viewController else { call.reject("找不到 App 畫面（no view controller）"); return }
+            while let top = host.presentedViewController, !top.isBeingDismissed { host = top }
+            if host.view.window == nil { call.reject("App 畫面還沒準備好（no window）"); return }
+            CrashLog.crumb = "開啟掃描畫面（從 \(type(of: host))）"
+            host.present(vc, animated: true) { CrashLog.crumb = "掃描畫面已顯示" }
         }
     }
 
