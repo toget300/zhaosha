@@ -3,6 +3,8 @@
 const CAP = window.Capacitor;
 const NATIVE = !!CAP?.isNativePlatform?.();
 const plug = n => (NATIVE ? CAP.Plugins?.[n] : null);
+// 自己寫在 App 裡的掃描外掛（RoomScanPlugin.swift）：要用 registerPlugin 才接得到，Capacitor.Plugins 上不會自動出現
+const RoomScanNative = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('RoomScan') : null;
 // 手機測試版：訂閱全開、不載廣告。送審前一定改回 false（Codemagic 送審流程會檢查）
 const TEST_UNLOCK = true;
 

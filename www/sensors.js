@@ -63,7 +63,7 @@ const Motion = (() => {
 // 房間內的位置（與 3D 房間模型同一個座標系）
 // iPhone：RoomScan 外掛用 ARKit 對位後送出位置；網頁試用：方向鍵模擬走動
 const Tracker = (() => {
-  const RS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.RoomScan : null);
+  const RS = () => (typeof RoomScanNative !== 'undefined' ? RoomScanNative : null);
   let pose = { x: 0, y: 1.4, z: 0, yaw: Math.PI }, state = 'normal', reloc = true, native = false, handle = null, hist = [], lastSim = 0;
   const L = new Set();
   const emit = () => L.forEach(f => f());

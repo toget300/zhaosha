@@ -231,7 +231,7 @@ function Radar(cv) {
 }
 
 // ───────── 掃描 ─────────
-const RS = () => (Billing.native ? window.Capacitor?.Plugins?.RoomScan : null);
+const RS = () => RoomScanNative;
 function toast(t) { const h = $('#hint'); if (h) h.textContent = t; }
 function ScanIntro(id) {
   setTab('rooms');
@@ -250,7 +250,7 @@ function ScanIntro(id) {
     Sound.init(); await Motion.enable();
     const north = Motion.compass;
     const rs = RS();
-    if (!rs) return go(DemoScan, id);
+    if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請回報開發者'); return go(DemoScan, id); }
     $('#go').disabled = true;
     try {
       const res = await rs.scan({ id });
@@ -260,7 +260,8 @@ function ScanIntro(id) {
       go(ScanResult, id);
     } catch (e) {
       $('#go').disabled = false;
-      if (!/cancel/i.test(String((e && (e.code || e.message)) || e))) toast('掃描沒有完成，請再試一次');
+      const m = String((e && (e.code || e.message)) || e);
+      if (!/cancel/i.test(m)) toast('掃描沒有完成，請再試一次（' + m.slice(0, 60) + '）');
     }
   };
 }
