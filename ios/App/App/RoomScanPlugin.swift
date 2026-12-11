@@ -43,14 +43,19 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
 
     static var hasLidar: Bool { ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) }
 
+    public override func load() { CrashLog.install() }
+
     @objc func info(_ call: CAPPluginCall) {
-        call.resolve(["lidar": RoomScanPlugin.hasLidar, "arkit": ARWorldTrackingConfiguration.isSupported])
+        var r: [String: Any] = ["lidar": RoomScanPlugin.hasLidar, "arkit": ARWorldTrackingConfiguration.isSupported]
+        if let c = CrashLog.take() { r["lastCrash"] = c }
+        call.resolve(r)
     }
 
     @objc func scan(_ call: CAPPluginCall) {
         guard let id = call.getString("id"), !id.isEmpty else { call.reject("missing id"); return }
         let forcePoints = call.getBool("forcePoints") ?? false
         DispatchQueue.main.async {
+            CrashLog.crumb = "scan 開始（光達：\(RoomScanPlugin.hasLidar)）"
             self.stopTrackingSession()
             let vc = RoomScanViewController(roomId: id, lidar: RoomScanPlugin.hasLidar && !forcePoints)
             vc.onFinish = { result in
@@ -58,6 +63,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
             }
             vc.modalPresentationStyle = .fullScreen
             guard let host = self.bridge?.viewController else { call.reject("no view controller"); return }
+            CrashLog.crumb = "開啟掃描畫面"
             host.present(vc, animated: true)
         }
     }
@@ -178,6 +184,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     private var lastCloud: TimeInterval = 0
     private var startPose: [String: Any]?
     private var finishing = false
+    private var frames = 0
     private var done = false
     private let doneBtn = UIButton(type: .system)
     private let cancelBtn = UIButton(type: .system)
@@ -195,6 +202,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        CrashLog.crumb = "掃描畫面 viewDidLoad"
         view.backgroundColor = .black
         arView.frame = view.bounds
         arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -204,6 +212,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         if !lidar { arView.debugOptions = [.showFeaturePoints] }
         view.addSubview(arView)
         buildOverlay()
+        CrashLog.crumb = "掃描畫面版面完成"
     }
 
     private func buildOverlay() {
@@ -256,7 +265,9 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             c.sceneReconstruction = .mesh
             if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { c.frameSemantics.insert(.sceneDepth) }
         }
+        CrashLog.crumb = "啟動相機（光達網格：\(lidar)）"
         arView.session.run(c)
+        CrashLog.crumb = "相機已啟動，等第一張畫面"
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
@@ -268,10 +279,16 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     // ── 掃描中：收集畫面 ──
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard !finishing else { return }
+        if frames == 0 { CrashLog.crumb = "收到第一張相機畫面" }
+        frames += 1
         guard case .normal = frame.camera.trackingState else { return }
         if startPose == nil { startPose = RoomScanPlugin.pose(frame.camera.transform, state: "normal", relocalized: true) }
         if lidar {
-            if shouldKeyframe(frame) { captureKeyframe(frame) }
+            if shouldKeyframe(frame) {
+                CrashLog.crumb = "擷取第 \(keyframes.count + 1) 張上色畫面（已收 \(frames) 張）"
+                captureKeyframe(frame)
+                CrashLog.crumb = "掃描中（上色畫面 \(keyframes.count) 張、相機 \(frames) 張）"
+            }
             if frame.timestamp - lastCloud > 0.5 {
                 lastCloud = frame.timestamp
                 let n = frame.anchors.reduce(0) { $0 + (($1 as? ARMeshAnchor)?.geometry.faces.count ?? 0) }
@@ -282,6 +299,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         } else {
             if frame.timestamp - lastCloud < 0.2 { return }
             lastCloud = frame.timestamp
+            CrashLog.crumb = "記錄點雲（\(cloud.count) 點）"
             collectPoints(frame)
             if cloud.count > 3000 && !doneBtn.isEnabled { doneBtn.isEnabled = true }
             tip.text = cloud.count > 3000 ? "已記錄 \(cloud.count) 個點。走完一圈就按「完成掃描」。"
@@ -402,6 +420,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
 
     func renderer(_ renderer: SCNSceneRenderer, nodeFor anchor: ARAnchor) -> SCNNode? {
         guard let a = anchor as? ARMeshAnchor else { return nil }
+        CrashLog.render = 1
         let n = SCNNode()
         n.addChildNode(SCNNode(geometry: meshGeometry(a.geometry, fill: true)))
         n.addChildNode(SCNNode(geometry: meshGeometry(a.geometry, fill: false)))
@@ -412,12 +431,14 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         guard let a = anchor as? ARMeshAnchor, node.childNodes.count == 2 else { return }
         node.childNodes[0].geometry = meshGeometry(a.geometry, fill: true)
         node.childNodes[1].geometry = meshGeometry(a.geometry, fill: false)
+        CrashLog.render = 2
     }
 
     // ── 完成 ──
     @objc private func tapDone() {
         guard !finishing else { return }
         finishing = true
+        CrashLog.crumb = "按下完成，存房間地圖"
         doneBtn.isEnabled = false
         cancelBtn.isEnabled = false
         tip.text = "正在記住這個房間…"
@@ -433,6 +454,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     }
 
     private func buildModel(mapSaved: Bool) {
+        CrashLog.crumb = "整理模型（地圖已存：\(mapSaved)）"
         tip.text = lidar ? "正在替房間模型上色…" : "正在整理點雲…"
         var pos: [Float] = []
         var idx: [UInt32] = []
@@ -527,5 +549,44 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         guard !done else { return }
         done = true
         dismiss(animated: true) { self.onFinish?(r) }
+    }
+}
+
+// 當機紀錄：掃描是原生程式，當掉時網頁看不到原因。把最後走到的步驟和呼叫堆疊寫進檔案，
+// 下次開 App 時由 info() 交給網頁顯示，方便回報。只存在手機上。
+enum CrashLog {
+    static var crumb = "App 啟動"
+    static var render = 0
+    private static var path = ""
+    private static var installed = false
+    private static var device = ""
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        path = dir.appendingPathComponent("zhaosha-lastcrash.txt").path
+        var sys = utsname(); uname(&sys)
+        let model = withUnsafeBytes(of: &sys.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        device = "機型 \(model)、iOS \(UIDevice.current.systemVersion)"
+        NSSetUncaughtExceptionHandler { e in
+            CrashLog.write("例外 \(e.name.rawValue)：\(e.reason ?? "")\n" + e.callStackSymbols.prefix(40).joined(separator: "\n"))
+        }
+        for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE] {
+            signal(sig) { n in
+                CrashLog.write("訊號 \(n)\n" + Thread.callStackSymbols.prefix(40).joined(separator: "\n"))
+                signal(n, SIG_DFL)
+                raise(n)
+            }
+        }
+    }
+    static func write(_ body: String) {
+        guard !path.isEmpty else { return }
+        let head = "\(device)\n最後步驟：\(crumb)（網格繪製 \(render)）\n"
+        try? (head + body).write(toFile: path, atomically: false, encoding: .utf8)
+    }
+    static func take() -> String? {
+        guard !path.isEmpty, let s = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        try? FileManager.default.removeItem(atPath: path)
+        return s
     }
 }

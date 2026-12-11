@@ -726,6 +726,21 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 
 HUNT_FLOW.add(Ritual); HUNT_FLOW.add(Fail);
 go(Rooms);
+
+// 上次在掃描時當掉：原生端留下的紀錄，顯示出來方便截圖回報
+(async () => {
+  try {
+    const info = RS() && await RS().info();
+    if (!info?.lastCrash) return;
+    const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    modal(`<h2>上次掃描時 App 當掉了</h2><p>請截圖這個畫面傳給開發者，會照這份紀錄修正。</p>
+      <pre style="white-space:pre-wrap;font-size:11px;max-height:50vh;overflow:auto;text-align:left">${esc(info.lastCrash)}</pre>
+      <button class="btn" id="cp">複製紀錄</button><button class="btn ghost" id="n">關閉</button>`, m => {
+      m.querySelector('#n').onclick = closeModal;
+      m.querySelector('#cp').onclick = () => { try { navigator.clipboard.writeText(info.lastCrash); toast('已複製'); } catch {} };
+    });
+  } catch {}
+})();
 if (!S.seenIntro) About();
 statusBar();
 Ads.listen();
