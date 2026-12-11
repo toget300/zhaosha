@@ -3,16 +3,37 @@
 const CAP = window.Capacitor;
 const NATIVE = !!CAP?.isNativePlatform?.();
 const plug = n => (NATIVE ? CAP.Plugins?.[n] : null);
-// 自己寫在 App 裡的掃描外掛（RoomScanPlugin.swift，AppViewController 註冊）。
-// 沒有打包工具，所以沒有 Capacitor.registerPlugin；原生端註冊時會把 Capacitor.Plugins.RoomScan 注入頁面。
-// 萬一注入沒出現，就直接走原生橋（nativePromise / addListener），一樣打得到 Swift。
+// 自己寫在 App 裡的掃描外掛（RoomScanPlugin.swift）。
+// 優先走 AppViewController 開的直通管道 webkit.messageHandlers.roomscan（不經 Capacitor 外掛佇列）；
+// 沒有的話才走 Capacitor.Plugins.RoomScan／原生橋。
 const RoomScanNative = (() => {
   if (!NATIVE) return null;
-  const call = m => o => (CAP.Plugins?.RoomScan?.[m] ? CAP.Plugins.RoomScan[m](o || {}) : CAP.nativePromise('RoomScan', m, o || {}));
+  const direct = () => window.webkit?.messageHandlers?.roomscan || null;
+  let seq = 0;
+  const pending = new Map(), listeners = {};
+  window.__zsRoomScan = (kind, p) => {
+    if (kind === 'reply') {
+      const h = pending.get(p.id); if (!h) return; pending.delete(p.id);
+      if (p.ok) h.res(p.data || {}); else h.rej(Object.assign(new Error(p.message || 'error'), { code: p.code }));
+    } else if (kind === 'event') (listeners[p.name] || []).forEach(f => { try { f(p.data); } catch {} });
+  };
+  const call = m => (o = {}) => {
+    const d = direct();
+    if (d) return new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); d.postMessage({ id, method: m, args: o }); });
+    return CAP.Plugins?.RoomScan?.[m] ? CAP.Plugins.RoomScan[m](o) : CAP.nativePromise('RoomScan', m, o);
+  };
   return {
     info: call('info'), scan: call('scan'), meshUrl: call('meshUrl'),
     startTracking: call('startTracking'), stopTracking: call('stopTracking'), deleteRoom: call('deleteRoom'),
-    addListener: (ev, fn) => (CAP.Plugins?.RoomScan?.addListener ? CAP.Plugins.RoomScan.addListener(ev, fn) : CAP.addListener('RoomScan', ev, fn)),
+    async addListener(ev, fn) {
+      if (direct()) {
+        (listeners[ev] = listeners[ev] || []).push(fn);
+        return { remove: async () => { listeners[ev] = (listeners[ev] || []).filter(f => f !== fn); } };
+      }
+      return CAP.Plugins?.RoomScan?.addListener ? CAP.Plugins.RoomScan.addListener(ev, fn) : CAP.addListener('RoomScan', ev, fn);
+    },
+    // 回報用：哪條管道在、Capacitor 看到哪些外掛
+    diag: () => `直通${direct() ? '有' : '無'}・旗標${window.__zsNative || 0}・外掛[${Object.keys(CAP.Plugins || {}).join(',')}]`,
   };
 })();
 // 手機測試版：訂閱全開、不載廣告。送審前一定改回 false（Codemagic 送審流程會檢查）

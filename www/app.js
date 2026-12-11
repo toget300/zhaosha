@@ -262,7 +262,7 @@ function ScanIntro(id) {
     const watch = setTimeout(async () => {
       let info = null; try { info = await within(rs.info(), 2000); } catch (e) { info = { step: '查詢失敗：' + (e?.message || e) }; }
       const where = info === '__timeout' ? '原生端沒有回應' : (info?.step || '不明');
-      step('相機沒有打開（' + where + '），請截圖這行給開發者，再按一次試試');
+      step('相機沒有打開（' + where + '｜' + (rs.diag ? rs.diag() : '') + '），請截圖這行給開發者，再按一次試試');
       $('#go').disabled = false;
     }, 5000);
     try {

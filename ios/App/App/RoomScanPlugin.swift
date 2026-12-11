@@ -45,6 +45,26 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
 
     public override func load() { CrashLog.install() }
 
+    // 直通管道（AppViewController）用：送事件、依名稱呼叫方法
+    var eventSink: ((String, [String: Any]) -> Void)?
+    weak var hostVC: UIViewController?
+    func emit(_ name: String, _ data: [String: Any]) {
+        notifyListeners(name, data: data)
+        eventSink?(name, data)
+    }
+    func perform(method: String, call: CAPPluginCall) {
+        CrashLog.install()
+        switch method {
+        case "info": info(call)
+        case "scan": scan(call)
+        case "meshUrl": meshUrl(call)
+        case "startTracking": startTracking(call)
+        case "stopTracking": stopTracking(call)
+        case "deleteRoom": deleteRoom(call)
+        default: call.reject("unknown method \(method)")
+        }
+    }
+
     @objc func info(_ call: CAPPluginCall) {
         var r: [String: Any] = ["lidar": RoomScanPlugin.hasLidar, "arkit": ARWorldTrackingConfiguration.isSupported]
         if let c = CrashLog.take() { r["lastCrash"] = c }
@@ -64,7 +84,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
                 if let r = result { call.resolve(r) } else { call.reject("cancelled", "CANCELLED") }
             }
             vc.modalPresentationStyle = .fullScreen
-            guard var host = self.bridge?.viewController else { call.reject("找不到 App 畫面（no view controller）"); return }
+            guard var host = self.bridge?.viewController ?? self.hostVC else { call.reject("找不到 App 畫面（no view controller）"); return }
             while let top = host.presentedViewController, !top.isBeingDismissed { host = top }
             if host.view.window == nil { call.reject("App 畫面還沒準備好（no window）"); return }
             CrashLog.crumb = "開啟掃描畫面（從 \(type(of: host))）"
@@ -145,7 +165,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
             @unknown default: state = "limited"
             }
         }
-        notifyListeners("pose", data: RoomScanPlugin.pose(cam.transform, state: state, relocalized: relocalized))
+        emit("pose", RoomScanPlugin.pose(cam.transform, state: state, relocalized: relocalized))
     }
 
     // 相機位置與水平朝向（相機看出去的方向投影到地面；forward = (sin yaw, cos yaw)）
