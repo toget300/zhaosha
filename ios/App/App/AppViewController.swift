@@ -27,7 +27,8 @@ class AppViewController: CAPBridgeViewController, WKScriptMessageHandler {
         }, error: { [weak self] err in
             self?.send("reply", ["id": id, "ok": false, "message": err?.message ?? "error", "code": err?.code ?? ""])
         })
-        roomScan.perform(method: method, call: c)
+        guard let call = c else { return }
+        roomScan.perform(method: method, call: call)
     }
 
     private func send(_ kind: String, _ payload: [String: Any]) {
