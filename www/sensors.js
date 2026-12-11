@@ -1,0 +1,119 @@
+// 室內位置：用加速度計算步數＋指北方位推算行走軌跡（每步約 0.65 公尺）
+// 沒有感測器（電腦）時改用畫面上的方向鍵模擬走動
+const Motion = (() => {
+  const STEP = 0.65;
+  let pos = { x: 0, y: 0 }, heading = 0, headingOffset = 0, live = false, sim = true;
+  let lastStep = 0, lp = 9.8, above = false, accelBuf = [], lastSimMove = 0;
+  const listeners = new Set();
+  const emit = () => listeners.forEach(f => f());
+
+  async function enable() {
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+        if (await DeviceMotionEvent.requestPermission() !== 'granted') return false;
+        if (DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
+      }
+    } catch { return false; }
+    if (live) return true;
+    window.addEventListener('deviceorientation', e => {
+      const h = e.webkitCompassHeading ?? (e.alpha != null ? 360 - e.alpha : null);
+      if (h != null) { heading = h; sim = false; }
+    });
+    window.addEventListener('devicemotion', e => {
+      const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+      sim = false;
+      const mag = Math.hypot(a.x, a.y, a.z);
+      accelBuf.push({ t: performance.now(), mag }); if (accelBuf.length > 90) accelBuf.shift();
+      lp = lp * 0.8 + mag * 0.2;
+      const now = performance.now();
+      if (!above && lp > 11.2 && now - lastStep > 320) { above = true; lastStep = now; step(); }
+      if (above && lp < 10.2) above = false;
+    });
+    live = true;
+    return true;
+  }
+  function step(dir) {
+    const rad = ((dir ?? (heading - headingOffset)) * Math.PI) / 180;
+    pos = { x: pos.x + Math.sin(rad) * STEP, y: pos.y + Math.cos(rad) * STEP };
+    emit();
+  }
+  // 模擬模式：方向 0=前（入門方向）90=右
+  function simMove(dir) { lastSimMove = performance.now(); step(dir); }
+  // 是否靜止：最近 1.5 秒加速度變化很小
+  function isStill() {
+    if (sim) return performance.now() - lastSimMove > 600;
+    const now = performance.now(), w = accelBuf.filter(s => now - s.t < 1500);
+    if (w.length < 10) return true;
+    const m = w.reduce((s, x) => s + x.mag, 0) / w.length;
+    const v = w.reduce((s, x) => s + (x.mag - m) ** 2, 0) / w.length;
+    return v < 0.35;
+  }
+  // 站在房門口、面向房內時歸零：之後「前方」就是房內
+  function reset() { pos = { x: 0, y: 0 }; headingOffset = heading; emit(); }
+  return {
+    enable, reset, simMove, isStill,
+    get pos() { return pos; }, get sim() { return sim; },
+    get heading() { return heading - headingOffset; },
+    get doorHeading() { return headingOffset; },
+    get compass() { return sim ? null : heading; },
+    on(f) { listeners.add(f); return () => listeners.delete(f); },
+  };
+})();
+
+// 房間內的位置（與 3D 房間模型同一個座標系）
+// iPhone：RoomScan 外掛用 ARKit 對位後送出位置；網頁試用：方向鍵模擬走動
+const Tracker = (() => {
+  const RS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.RoomScan : null);
+  let pose = { x: 0, y: 1.4, z: 0, yaw: Math.PI }, state = 'normal', reloc = true, native = false, handle = null, hist = [], lastSim = 0;
+  const L = new Set();
+  const emit = () => L.forEach(f => f());
+  // align：沒有對位資料時，使用者站回掃描起點、面向同方向，把新座標換算回掃描時的座標
+  let off = null;
+  async function start(roomId, { useMap = true, simStart, align } = {}) {
+    await stop();
+    const rs = RS();
+    if (rs) {
+      native = true; reloc = false; state = 'initializing'; hist = [];
+      off = null;
+      handle = await rs.addListener('pose', raw => {
+        const p = off ? (() => { const c = Math.cos(off.r), sn = Math.sin(off.r);
+          return { ...raw, x: off.x + c * raw.x + sn * raw.z, z: off.z - sn * raw.x + c * raw.z, yaw: raw.yaw + off.r }; })() : raw;
+        pose = p; state = p.state; reloc = !!p.relocalized;
+        const now = performance.now(); hist.push({ t: now, x: p.x, z: p.z, yaw: p.yaw });
+        while (hist.length && now - hist[0].t > 2000) hist.shift();
+        emit();
+      });
+      const res = await rs.startTracking({ id: roomId, useMap });
+      if (!res.hasMap && align) off = { x: align.x, z: align.z, r: align.yaw - Math.PI };
+      return res;
+    }
+    native = false; reloc = true; state = 'normal';
+    pose = { ...(simStart || { x: 0, y: 1.4, z: 0, yaw: Math.PI }) };
+    return { hasMap: false, sim: true };
+  }
+  async function stop() {
+    if (handle) { try { await handle.remove(); } catch {} handle = null; }
+    if (native && RS()) { try { await RS().stopTracking(); } catch {} }
+  }
+  // 模擬：u 前進、d 後退、l 左轉、r 右轉
+  function simMove(cmd) {
+    if (native) return;
+    if (cmd === 'l') pose = { ...pose, yaw: pose.yaw + 0.35 };
+    if (cmd === 'r') pose = { ...pose, yaw: pose.yaw - 0.35 };
+    if (cmd === 'u' || cmd === 'd') { const s = cmd === 'u' ? 0.35 : -0.35; pose = { ...pose, x: pose.x + Math.sin(pose.yaw) * s, z: pose.z + Math.cos(pose.yaw) * s }; }
+    lastSim = performance.now(); emit();
+  }
+  // 靜止：最近 1.5 秒移動不到 6 公分、轉動不到 7 度
+  function isStill() {
+    if (!native) return performance.now() - lastSim > 600;
+    const now = performance.now(), w = hist.filter(h => now - h.t < 1500);
+    if (w.length < 5) return false;
+    const a = w[0];
+    return w.every(h => Math.hypot(h.x - a.x, h.z - a.z) < 0.06 && Math.abs(Math.atan2(Math.sin(h.yaw - a.yaw), Math.cos(h.yaw - a.yaw))) < 0.12);
+  }
+  return {
+    start, stop, simMove, isStill,
+    get pose() { return pose; }, get state() { return state; }, get ready() { return reloc && state === 'normal'; }, get native() { return native; },
+    on(f) { L.add(f); return () => L.delete(f); },
+  };
+})();

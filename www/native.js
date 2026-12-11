@@ -1,0 +1,160 @@
+// 原生功能：訂閱（App Store）、廣告（AdMob）、陰日提醒（本機通知）、分享、狀態列
+// 網頁版沒有這些外掛：訂閱只顯示說明、沒有廣告、提醒只存開關
+const CAP = window.Capacitor;
+const NATIVE = !!CAP?.isNativePlatform?.();
+const plug = n => (NATIVE ? CAP.Plugins?.[n] : null);
+// 手機測試版：訂閱全開、不載廣告。送審前一定改回 false（Codemagic 送審流程會檢查）
+const TEST_UNLOCK = true;
+
+// ───────── 訂閱 ─────────
+const Billing = (() => {
+  const KEY = 'zs.ent';
+  const IDS = { guard: 'tw.zhaosha.app.guard', multi: 'tw.zhaosha.app.multi' };
+  const ORDER = ['guard', 'multi'];
+  const prices = {};
+  let ready = false, onChange = () => {};
+  const NP = () => plug('NativePurchases');
+  const keyOf = id => ORDER.find(k => IDS[k] === id);
+  function plan() {
+    if (TEST_UNLOCK) return 'multi';
+    if (!NATIVE) return 'free';
+    try {
+      const e = JSON.parse(localStorage.getItem(KEY)) || {};
+      if (!IDS[e.plan]) return 'free';
+      if (e.exp && Date.parse(e.exp) < Date.now()) return 'free';
+      return e.plan;
+    } catch { return 'free'; }
+  }
+  const save = e => { try { localStorage.setItem(KEY, JSON.stringify(e)); } catch {} };
+  async function refresh() {
+    const { purchases = [] } = await NP().getPurchases({ productType: 'subs' });
+    let best = null;
+    for (const p of purchases) {
+      const k = keyOf(p.productIdentifier); if (!k) continue;
+      const active = p.isActive === true || (p.expirationDate && Date.parse(p.expirationDate) > Date.now());
+      if (!active || p.revocationDate) continue;
+      if (!best || ORDER.indexOf(k) > ORDER.indexOf(best.plan)) best = { plan: k, exp: p.expirationDate || null };
+    }
+    const before = plan();
+    save(best || { plan: 'free' });
+    if (plan() !== before) onChange();
+  }
+  async function finish(tx) { try { if (tx?.transactionId) await NP().finishTransaction({ transactionId: String(tx.transactionId) }); } catch {} }
+  async function init(changed) {
+    if (changed) onChange = changed;
+    const np = NP(); if (!np) return;
+    try { await np.configure({ autoFinishTransactions: false }); } catch {}
+    try { if (!(await np.isBillingSupported()).isBillingSupported) return; } catch { return; }
+    ready = true;
+    try { await np.addListener('transactionUpdated', async tx => { await finish(tx); await refresh().catch(() => {}); }); } catch {}
+    try {
+      const { products = [] } = await np.getProducts({ productIdentifiers: ORDER.map(k => IDS[k]), productType: 'subs' });
+      products.forEach(p => { const k = keyOf(p.identifier); if (k && p.priceString) prices[k] = p.priceString; });
+    } catch {}
+    await refresh().catch(() => {});
+    onChange();
+  }
+  async function buy(k) {
+    if (!NATIVE) return { error: '請在 iPhone 的「找煞」App 裡訂閱' };
+    if (!ready) return { error: '現在連不上 App Store，請稍後再試' };
+    try {
+      const tx = await NP().purchaseProduct({ productIdentifier: IDS[k], productType: 'subs' });
+      await finish(tx);
+      try { await refresh(); } catch { return { pending: true }; }
+      return plan() !== 'free' ? { ok: true } : { pending: true };
+    } catch (e) {
+      const c = String(e?.code || e?.message || e);
+      if (/cancel/i.test(c)) return { cancel: true };
+      if (/pending/i.test(c)) return { pending: true };
+      return { error: '購買沒有完成，沒有扣款。請稍後再試' };
+    }
+  }
+  async function restore() {
+    if (!NATIVE) return { error: '請在 iPhone 的「找煞」App 裡恢復購買' };
+    if (!ready) return { error: '現在連不上 App Store，請稍後再試' };
+    try { await NP().restorePurchases(); await refresh(); return { ok: true }; }
+    catch { return { error: '恢復購買沒有完成，請稍後再試' }; }
+  }
+  async function manage() {
+    try { if (NP()) return await NP().manageSubscriptions(); } catch {}
+    window.open('https://apps.apple.com/account/subscriptions', '_blank');
+  }
+  return { plan, init, buy, restore, manage, price: k => prices[k], native: NATIVE };
+})();
+
+// ───────── 廣告（只有免費版；訂閱任一方案即全部移除）─────────
+// 不問追蹤權限（ATT），一律非個人化廣告。ID 在 AdMob 建好 App 後填入；空白就不載入廣告
+const Ads = (() => {
+  const TESTING = false;
+  const BANNER = TESTING ? 'ca-app-pub-3940256099942544/2934735716' : '';
+  const INTER = TESTING ? 'ca-app-pub-3940256099942544/4411468910' : '';
+  const A = () => plug('AdMob');
+  let started = null, shown = false, created = false;
+  const on = () => !TEST_UNLOCK && !!(A() && BANNER);
+  const start = () => started || (started = (async () => {
+    await A().initialize({ initializeForTesting: TESTING });
+    try { const i = await A().requestConsentInfo(); if (i.isConsentFormAvailable && i.status === 'REQUIRED') await A().showConsentForm(); } catch {}
+  })().catch(() => {}));
+  async function sync() {
+    if (!on()) return;
+    const want = Billing.plan() === 'free';
+    try {
+      if (want && !shown) {
+        await start();
+        if (created) await A().resumeBanner();
+        else { await A().showBanner({ adId: BANNER, adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0, isTesting: TESTING, npa: true }); created = true; }
+        shown = true;
+      } else if (!want && created) { await A().removeBanner(); created = shown = false; }
+    } catch {}
+  }
+  // 每次儀式結束後（成功或失敗）一則插頁廣告，至少間隔 3 分鐘
+  let last = 0;
+  async function interstitial() {
+    if (!on() || !INTER || Billing.plan() !== 'free' || Date.now() - last < 180e3) return;
+    last = Date.now();
+    try { await start(); await A().prepareInterstitial({ adId: INTER, isTesting: TESTING, npa: true }); await A().showInterstitial(); } catch {}
+  }
+  function listen() {
+    if (!on()) return;
+    A().addListener('bannerAdSizeChanged', s => document.documentElement.style.setProperty('--ad-h', (s?.height || 0) + 'px'));
+  }
+  return { sync, interstitial, listen, enabled: on };
+})();
+
+// ───────── 陰日提醒 ─────────
+const Notify = (() => {
+  const LN = () => plug('LocalNotifications');
+  async function permit() {
+    const ln = LN(); if (!ln) return false;
+    try {
+      let p = await ln.checkPermissions();
+      if (p.display === 'prompt' || p.display === 'prompt-with-rationale') p = await ln.requestPermissions();
+      return p.display === 'granted';
+    } catch { return false; }
+  }
+  // 排未來的提醒（iOS 最多 64 則，排 40 則約四個月）
+  async function sync(on, list) {
+    const ln = LN(); if (!ln) return;
+    try {
+      const { notifications = [] } = await ln.getPending();
+      if (notifications.length) await ln.cancel({ notifications: notifications.map(n => ({ id: n.id })) });
+      if (!on || !(await permit())) return;
+      await ln.schedule({ notifications: list.slice(0, 40).map((d, i) => {
+        const at = new Date(d.date); at.setHours(d.hour.at, 0, 0, 0);
+        return { id: 1000 + i, title: `今晚${d.hour.name}陰氣最重`, body: `${d.why.join('・')}。帶著手機巡房，找出煞點。`, schedule: { at } };
+      }) });
+    } catch {}
+  }
+  return { sync, permit };
+})();
+
+async function shareText(text) {
+  const sh = plug('Share');
+  try {
+    if (sh) return await sh.share({ text, dialogTitle: '分享' });
+    if (navigator.share) return await navigator.share({ text });
+    await navigator.clipboard.writeText(text); return 'copied';
+  } catch {}
+}
+
+function statusBar() { const sb = plug('StatusBar'); if (sb) sb.setStyle({ style: 'DARK' }).catch(() => {}); }

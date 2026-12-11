@@ -1,0 +1,14 @@
+{
+  "appId": "tw.zhaosha.app",
+  "appName": "找煞",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0c0907",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "StatusBar": { "overlaysWebView": true, "style": "DARK" },
+    "LocalNotifications": { "iconColor": "#d9b25f" }
+  }
+}

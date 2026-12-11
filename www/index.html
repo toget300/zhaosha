@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0c0907">
+<title>找煞</title>
+<meta name="claude:search" content="找煞是一個民俗娛樂主題的手機 App：用雷達掃描房間找出陰氣最重處，輸入生辰推算八字稱骨命重，再像尋寶一樣跟著聲音找到煞位，定點靜止三十秒鎮煞。深色金紅廟宇風介面，含陰氣曆提醒與訂閱方案。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="seal-mini">煞</div>
+    <h1 id="title">找煞</h1>
+    <button class="icon-btn" id="btnAbout" aria-label="說明">ⓘ</button>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabs">
+    <button data-tab="rooms" class="on"><span>☰</span>房間</button>
+    <button data-tab="calendar"><span>☾</span>陰氣曆</button>
+    <button data-tab="exorcist"><span>☯</span>除靈者</button>
+    <button data-tab="plans"><span>✦</span>方案</button>
+  </nav>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-card" id="modalCard"></div></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="room3d.js"></script>
+<script src="demo-room.js"></script>
+<script src="lunar.js"></script>
+<script src="native.js"></script>
+<script src="audio.js"></script>
+<script src="sensors.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

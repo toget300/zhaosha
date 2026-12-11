@@ -1,0 +1,50 @@
+workflows:
+  ios-release:
+    name: 找煞 iOS 上架
+    max_build_duration: 60
+    integrations:
+      app_store_connect: reset66-key      # 在 Codemagic 的 Team integrations 建立的 App Store Connect API 金鑰名稱
+    environment:
+      node: 22   # Capacitor 8
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: tw.zhaosha.app
+    scripts:
+      - name: 安裝套件
+        script: npm ci
+      - name: 同步網頁檔案到 iOS 專案
+        # ios 資料夾已經在 repo 裡（含隱私清單、只支援 iPhone／直向等設定），這裡只複製 www 進去
+        script: |
+          npx cap sync ios
+          # 網頁試用的示範房間不放進 App
+          rm -f ios/App/App/public/demo-room.js
+          sed -i '' '/demo-room.js/d' ios/App/App/public/index.html
+          ! grep -q "demo-room" ios/App/App/public/index.html
+      - name: 檢查廣告設定
+        # AdMob SDK 沒有 App ID 會在啟動時閃退。手機測試版（TEST_UNLOCK = true）不載廣告，只提醒；正式版缺 ID 就不准打包
+        script: |
+          if grep -q "const TEST_UNLOCK = true" www/native.js; then
+            echo "⚠️ 手機測試版：訂閱全開、不載廣告。這個 build 不可以送審"
+            exit 0
+          fi
+          /usr/libexec/PlistBuddy -c "Print :GADApplicationIdentifier" ios/App/App/Info.plist | grep -q "ca-app-pub-" || { echo "Info.plist 缺 GADApplicationIdentifier"; exit 1; }
+          ! /usr/libexec/PlistBuddy -c "Print :GADApplicationIdentifier" ios/App/App/Info.plist | grep -q "3940256099942544" || { echo "Info.plist 還是 Google 範例 App ID"; exit 1; }
+          grep -q "const BANNER = TESTING ? 'ca-app-pub-3940256099942544/2934735716' : 'ca-app-pub-" www/native.js || { echo "native.js 缺正式橫幅 ID"; exit 1; }
+      - name: 套用簽章
+        script: xcode-project use-profiles
+      - name: 版本號
+        script: |
+          PBX=ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = 1.0.0;/g" $PBX
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $(($BUILD_NUMBER + 1));/g" $PBX
+          grep -E "MARKETING_VERSION|CURRENT_PROJECT_VERSION|PRODUCT_BUNDLE_IDENTIFIER|TARGETED_DEVICE_FAMILY" $PBX | sort | uniq -c
+      - name: 打包 IPA
+        # Capacitor 8 用 Swift Package Manager，沒有 .xcworkspace，直接指定 .xcodeproj
+        script: xcode-project build-ipa --project "ios/App/App.xcodeproj" --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false

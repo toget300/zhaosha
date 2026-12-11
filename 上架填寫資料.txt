@@ -1,0 +1,81 @@
+【App 名稱】找煞：尋找煞點
+【副標題】3D 雷達・八字稱骨・頌缽鎮煞
+【Bundle ID】tw.zhaosha.app　【SKU】zhaosha
+
+【宣傳文字】
+繞房間走一圈，3D 雷達畫出你家的立體投影，標出陰氣最重的煞點。輸入生辰算出命重，再跟著聲音一步步逼近，頌缽聲中靜止 30 秒鎮煞。
+
+【描述】
+拿起手機，在自己家裡玩一場有儀式感的民俗尋寶遊戲。
+
+● 3D 雷達掃描
+站在房門口，沿著牆邊走一圈。找煞用手機的步伐與方位描出房間的立體投影，牆面浮現點雲，最後標出陰氣最重的煞點與八卦方位。
+
+● 八字稱骨，選出除靈者
+輸入生辰，換算農曆、四柱八字與袁天罡稱骨的命重。命重三兩八錢以上才壓得住陰氣；太輕，就換家中命格較重的人主法。
+
+● 跟著聲音尋煞
+雷達隱去位置，只剩聲音：越靠近，低鳴越大、脈衝越急。抵達煞點時手機震動、頌缽響起；找太久，羅盤會顯靈指出方向。
+
+● 定點鎮煞 30 秒
+符令升起、木魚與頌缽聲中保持不動 30 秒。手一晃就要重新凝神。鎮壓失敗時煞氣遁走，畫面告訴你逃往哪個方位，追上去再鎮一次。
+
+● 陰氣曆與陰日提醒
+依農曆朔望、月晦、亥子日與鬼月推算，每週挑陰氣最重的 2～3 個晚上，在戌時或亥時提醒你巡房。
+
+● 方案
+免費版可綁定一間房間（有廣告）。守宅方案每月 NT$90：兩間房間、無廣告。多房方案每月 NT$120：三間以上不限間數、無廣告。
+
+不用註冊，生辰與房間資料只存在你的手機。
+找煞是民俗儀式遊戲：雷達、磁場、煞氣值都是遊戲裡的法器設定，由手機步伐、隨機數與農曆推算產生，不是真實的物理量測，也不具宗教或醫療效力。
+
+訂閱每月自動續訂，可隨時在 iPhone 設定取消。使用條款（EULA）：https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+
+【關鍵字】
+除靈,除煞,風水,八字,稱骨,命理,雷達,磁場,農曆,鬼月,中元,陰氣,驅邪,頌缽
+
+【類別】主要：娛樂　次要：生活風格
+【年齡分級】問卷「恐怖／驚悚主題」選「不常／輕微」，其餘選「無」→ 預計 9+
+【價格】免費（App 內購買：自動續訂訂閱）
+【App 內購買項目】訂閱群組「找煞方案」
+- tw.zhaosha.app.guard　守宅方案　每月 NT$90　（兩間房間、無廣告）
+- tw.zhaosha.app.multi　多房方案　每月 NT$120　（三間以上不限、無廣告）　等級高於守宅
+【網址】
+隱私權政策：https://toget300.github.io/zhaosha-docs/privacy.html
+支援：https://toget300.github.io/zhaosha-docs/
+行銷網址：https://cyanarts.com　（AdMob 用 cyanarts.com/app-ads.txt 驗證，同等你落地）
+【版權】2026 Cheng lung Fu
+
+【App 隱私權】（免費版有 AdMob 非個人化廣告，不問 ATT）
+有收集資料：
+- 識別碼 › 裝置 ID：第三方廣告；不連結身分；不用於追蹤
+- 使用資料 › 廣告資料：第三方廣告；不連結身分；不用於追蹤
+- 診斷 › 當機資料、效能資料：第三方廣告（AdMob SDK）；不連結身分；不用於追蹤
+- 購買項目 › 購買記錄：App 功能（向 App Store 確認方案）；不連結身分；不用於追蹤
+（生辰、房間資料只存在手機，不傳出，不算「收集」）
+
+【銷售範圍】除中國大陸以外全部
+
+【審核備註】（英文）
+Hello, this is Zhaosha (找煞) 1.0.0. No login is needed. A device recording is attached.
+
+THE IDEA
+An entertainment app built around Taiwanese folk ritual: walk around a room, find the spot with the "heaviest yin energy", then perform a 30-second still-standing ritual there. It is clearly labelled as entertainment (About screen, privacy page, description); the "radar", "magnetic field" and readings are in-game props of a fictional ritual instrument: the outline comes from step counting and the spot and readings are random, as the About screen states.
+
+TRY IT IN 60 SECONDS
+1. Tap "＋ 新增房間" (Add room), enter any name, tap 設立.
+2. Tap 開始雷達掃描 → 開始掃描. Hold the phone flat and walk slowly along the walls for about 30 seconds (no permission prompt appears; motion data is read on-device only). A 3D outline of the walked area builds up. Tap 完成掃描 (Finish). The game then places the "spot" at random along the walked path.
+3. Tap 下一步: enter a name and a birth date/time, tap 推算命重. The app computes the lunar date, the Four Pillars and a traditional "bone weight". If it is heavy enough, tap the red button to continue (otherwise try another birth date, e.g. 1985-03-15, 未時).
+4. Go back to the doorway, tap 我已站定・開始尋靈. The location is hidden; follow the sound (louder and faster as you get closer). Within about 1.2 m the phone vibrates and a singing-bowl sound plays. Step counting is approximate, so after 90 seconds an arrow on the radar briefly points toward the spot (repeats every 60 s).
+5. Hold still for 30 seconds. The result is random (the third attempt always succeeds, as the fail screen says): success shows a 淨 seal; failure shows the new direction of the spot to chase.
+
+NOT OBVIOUS FROM THE SCREEN
+- On a device that provides no motion data for 1.5 seconds, on-screen arrow buttons appear with a note saying so, to move manually. On iPhone they normally never appear.
+- 陰氣曆 (calendar tab) lists 2–3 evenings per week computed from the lunar calendar; the switch schedules local notifications on the device.
+
+SUBSCRIPTIONS AND ADS
+- Free: one room, with Google AdMob banner and an interstitial after a ritual (non-personalised ads, no ATT prompt).
+- 守宅方案 tw.zhaosha.app.guard NT$90/month: two rooms, no ads. 多房方案 tw.zhaosha.app.multi NT$120/month: unlimited rooms, no ads. Restore Purchases and Manage are on the 方案 tab, with links to the Apple EULA and privacy policy.
+
+DATA
+Names, birth data, rooms and scan paths are stored only on the device. The app has no server. Network: App Store (subscriptions) and Google AdMob (free tier only).
