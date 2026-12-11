@@ -3,8 +3,18 @@
 const CAP = window.Capacitor;
 const NATIVE = !!CAP?.isNativePlatform?.();
 const plug = n => (NATIVE ? CAP.Plugins?.[n] : null);
-// 自己寫在 App 裡的掃描外掛（RoomScanPlugin.swift）：要用 registerPlugin 才接得到，Capacitor.Plugins 上不會自動出現
-const RoomScanNative = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('RoomScan') : null;
+// 自己寫在 App 裡的掃描外掛（RoomScanPlugin.swift，AppViewController 註冊）。
+// 沒有打包工具，所以沒有 Capacitor.registerPlugin；原生端註冊時會把 Capacitor.Plugins.RoomScan 注入頁面。
+// 萬一注入沒出現，就直接走原生橋（nativePromise / addListener），一樣打得到 Swift。
+const RoomScanNative = (() => {
+  if (!NATIVE) return null;
+  const call = m => o => (CAP.Plugins?.RoomScan?.[m] ? CAP.Plugins.RoomScan[m](o || {}) : CAP.nativePromise('RoomScan', m, o || {}));
+  return {
+    info: call('info'), scan: call('scan'), meshUrl: call('meshUrl'),
+    startTracking: call('startTracking'), stopTracking: call('stopTracking'), deleteRoom: call('deleteRoom'),
+    addListener: (ev, fn) => (CAP.Plugins?.RoomScan?.addListener ? CAP.Plugins.RoomScan.addListener(ev, fn) : CAP.addListener('RoomScan', ev, fn)),
+  };
+})();
 // 手機測試版：訂閱全開、不載廣告。送審前一定改回 false（Codemagic 送審流程會檢查）
 const TEST_UNLOCK = true;
 
