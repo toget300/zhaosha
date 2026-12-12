@@ -27,14 +27,23 @@ class AppViewController: CAPBridgeViewController, WKScriptMessageHandler {
         }, error: { [weak self] err in
             self?.send("reply", ["id": id, "ok": false, "message": err?.message ?? "error", "code": err?.code ?? ""])
         })
-        guard let call = c else { return }
+        guard let call = c else {
+            send("reply", ["id": id, "ok": false, "message": "無法建立呼叫", "code": ""])
+            return
+        }
         roomScan.perform(method: method, call: call)
     }
 
     private func send(_ kind: String, _ payload: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
+              let json = String(data: data, encoding: .utf8) else {
+            // 內容轉不成 JSON（例如 NaN）也要回覆，不能讓網頁一直等
+            if kind == "reply", let id = payload["id"], payload["data"] != nil {
+                send("reply", ["id": id, "ok": false, "message": "回傳資料格式錯誤", "code": ""])
+            }
+            return
+        }
         let js = "window.__zsRoomScan && window.__zsRoomScan('\(kind)', \(json));"
         DispatchQueue.main.async { [weak self] in self?.webView?.evaluateJavaScript(js, completionHandler: nil) }
     }

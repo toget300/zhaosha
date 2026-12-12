@@ -261,6 +261,7 @@ function ScanIntro(id) {
     // 相機畫面 5 秒內沒出來：問原生端卡在哪一步，顯示出來並讓按鈕可以再按
     const watch = setTimeout(async () => {
       let info = null; try { info = await within(rs.info(), 2000); } catch (e) { info = { step: '查詢失敗：' + (e?.message || e) }; }
+      if (info?.scanning) return step('');   // 相機有開、正在掃描，不是卡住
       const where = info === '__timeout' ? '原生端沒有回應' : (info?.step || '不明');
       step('相機沒有打開（' + where + '｜' + (rs.diag ? rs.diag() : '') + '），請截圖這行給開發者，再按一次試試');
       $('#go').disabled = false;

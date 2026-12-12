@@ -41,6 +41,10 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
         return dir.appendingPathComponent("\(safe).\(ext)")
     }
 
+    // 直接讀 options：getString 會先把整包轉成 JSObject，從直通管道來的參數（NSString）轉不過去就變 nil
+    static func roomId(_ call: CAPPluginCall) -> String? { call.options["id"] as? String }
+    static var scanning = false
+
     static var hasLidar: Bool { ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) }
 
     public override func load() { CrashLog.install() }
@@ -69,38 +73,44 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
         var r: [String: Any] = ["lidar": RoomScanPlugin.hasLidar, "arkit": ARWorldTrackingConfiguration.isSupported]
         if let c = CrashLog.take() { r["lastCrash"] = c }
         r["step"] = CrashLog.crumb
+        r["scanning"] = RoomScanPlugin.scanning
         call.resolve(r)
     }
 
     @objc func scan(_ call: CAPPluginCall) {
-        guard let id = call.getString("id"), !id.isEmpty else { call.reject("missing id"); return }
-        let forcePoints = call.getBool("forcePoints") ?? false
+        guard let id = RoomScanPlugin.roomId(call), !id.isEmpty else { call.reject("missing id"); return }
+        let forcePoints = (call.options["forcePoints"] as? Bool) ?? false
         CrashLog.crumb = "收到 scan 呼叫"
         DispatchQueue.main.async {
             CrashLog.crumb = "scan 開始（光達：\(RoomScanPlugin.hasLidar)）"
+            if RoomScanPlugin.scanning { call.reject("掃描畫面已經開著"); return }
             self.stopTrackingSession()
             let vc = RoomScanViewController(roomId: id, lidar: RoomScanPlugin.hasLidar && !forcePoints)
             vc.onFinish = { result in
-                if let r = result { call.resolve(r) } else { call.reject("cancelled", "CANCELLED") }
+                RoomScanPlugin.scanning = false
+                if let r = result {
+                    if let e = r["error"] as? String { call.reject(e) } else { call.resolve(r) }
+                } else { call.reject("cancelled", "CANCELLED") }
             }
             vc.modalPresentationStyle = .fullScreen
             guard var host = self.bridge?.viewController ?? self.hostVC else { call.reject("找不到 App 畫面（no view controller）"); return }
             while let top = host.presentedViewController, !top.isBeingDismissed { host = top }
             if host.view.window == nil { call.reject("App 畫面還沒準備好（no window）"); return }
             CrashLog.crumb = "開啟掃描畫面（從 \(type(of: host))）"
+            RoomScanPlugin.scanning = true
             host.present(vc, animated: true) { CrashLog.crumb = "掃描畫面已顯示" }
         }
     }
 
     @objc func meshUrl(_ call: CAPPluginCall) {
-        guard let id = call.getString("id"), !id.isEmpty else { call.reject("missing id"); return }
+        guard let id = RoomScanPlugin.roomId(call), !id.isEmpty else { call.reject("missing id"); return }
         let u = RoomScanPlugin.fileURL(id, "mesh")
         call.resolve(["url": u.absoluteString, "exists": FileManager.default.fileExists(atPath: u.path)])
     }
 
     @objc func startTracking(_ call: CAPPluginCall) {
-        guard let id = call.getString("id"), !id.isEmpty else { call.reject("missing id"); return }
-        let useMap = call.getBool("useMap") ?? true
+        guard let id = RoomScanPlugin.roomId(call), !id.isEmpty else { call.reject("missing id"); return }
+        let useMap = (call.options["useMap"] as? Bool) ?? true
         DispatchQueue.main.async {
             self.stopTrackingSession()
             let config = ARWorldTrackingConfiguration()
@@ -131,7 +141,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
     }
 
     @objc func deleteRoom(_ call: CAPPluginCall) {
-        if let id = call.getString("id"), !id.isEmpty {
+        if let id = RoomScanPlugin.roomId(call), !id.isEmpty {
             try? FileManager.default.removeItem(at: RoomScanPlugin.fileURL(id, "worldmap"))
             try? FileManager.default.removeItem(at: RoomScanPlugin.fileURL(id, "mesh"))
         }
@@ -298,6 +308,13 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    // 相機開不起來（沒給權限、被其他 App 佔用…）：關掉畫面並說明原因
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        let denied = (error as? ARError)?.code == .cameraUnauthorized
+        let msg = denied ? "沒有相機權限，請到「設定 → 找煞」打開相機" : "相機錯誤：\(error.localizedDescription)"
+        DispatchQueue.main.async { self.finish(["error": msg]) }
     }
 
     // ── 掃描中：收集畫面 ──
@@ -523,7 +540,7 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
             let ok = pos.count >= 9 && RoomScanViewController.writeMesh(RoomScanPlugin.fileURL(id, "mesh"), pos, col, idx)
             let nv = pos.count / 3, nt = idx.count / 3
             DispatchQueue.main.async {
-                guard ok else { self.finish(nil); return }
+                guard ok else { self.finish(["error": "模型存檔失敗（\(nv) 個點）"]); return }
                 var r: [String: Any] = ["kind": lidar ? "mesh" : "points", "verts": nv, "tris": nt, "mapSaved": mapSaved]
                 if let s = self.startPose { r["start"] = s }
                 self.finish(r)
