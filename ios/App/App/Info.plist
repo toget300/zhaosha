@@ -27,7 +27,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>ca-app-pub-4525005739426311~7277172329</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
@@ -35,7 +35,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>找煞用相機與光達掃描房間的立體模型與顏色，並在尋煞時追蹤你在房間裡的位置。影像只在手機上即時處理，不錄影、不上傳。</string>
 	<key>NSMotionUsageDescription</key>
-	<string>找煞用手機的動作感測推算你在房間裡走到哪裡，並偵測鎮煞時是否保持不動。資料只在手機上計算。</string>
+	<string>找煞用手機的方向感測讀取指南針，標出房間與煞點的八卦方位。資料只在手機上計算。</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

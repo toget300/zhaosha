@@ -86,7 +86,8 @@ function yinScore(date) {
   return { score, why, lunar: l, gz: gz(di), hour };
 }
 
-// 一個月的提醒日：每週（週一到週日）挑分數最高的 2 天，有朔望或鬼月的週挑 3 天
+// 一個月的提醒日：每週（週一到週日）挑分數最高的 2 天，有朔望或鬼月的週挑 3 天。
+// 跨月的那一週要整週一起比，不然兩個月各挑一次，同一週會多出提醒
 function monthReminders(year, month) {
   const days = [];
   const last = new Date(year, month + 1, 0).getDate();
@@ -94,20 +95,15 @@ function monthReminders(year, month) {
     const date = new Date(year, month, d);
     days.push({ date, ...yinScore(date) });
   }
-  const weeks = new Map();
-  for (const x of days) {
-    const monday = new Date(x.date); monday.setDate(x.date.getDate() - ((x.date.getDay() + 6) % 7));
-    const key = monday.toDateString();
-    if (!weeks.has(key)) weeks.set(key, []);
-    weeks.get(key).push(x);
-  }
   const picked = new Set();
-  for (const list of weeks.values()) {
-    const sorted = [...list].sort((a, b) => b.score - a.score || a.date - b.date);
-    const n = list.length < 3 ? 1 : (sorted[0].score >= 6 ? 3 : 2);
-    sorted.slice(0, n).forEach(x => picked.add(x.date.getDate()));
+  const lead = (days[0].date.getDay() + 6) % 7;
+  for (let d = 1 - lead; d <= last; d += 7) {
+    const week = [];
+    for (let k = 0; k < 7; k++) { const date = new Date(year, month, d + k); week.push({ date, score: yinScore(date).score }); }
+    week.sort((a, b) => b.score - a.score || a.date - b.date);
+    week.slice(0, week[0].score >= 6 ? 3 : 2).forEach(x => picked.add(x.date.toDateString()));
   }
-  return days.map(x => ({ ...x, remind: picked.has(x.date.getDate()) }));
+  return days.map(x => ({ ...x, remind: picked.has(x.date.toDateString()) }));
 }
 
 window.Lunar = { toLunar, lunarText, bazi, boneWeight, weightText, yinScore, monthReminders, GAN, ZHI };

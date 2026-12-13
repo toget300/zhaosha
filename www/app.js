@@ -1,11 +1,12 @@
 // 找煞
 const $ = s => document.querySelector(s);
 const view = $('#view');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const KEY = 'zhaosha.v2';
 const PLANS = {
-  free:  { name: '免費',     price: '',      rooms: 1 },
-  guard: { name: '守宅方案', price: 'NT$90', rooms: 2 },
-  multi: { name: '多房方案', price: 'NT$120', rooms: Infinity },
+  free: { name: '免費',     rooms: 1,        hunts: 3 },        // hunts：每月可做幾場除靈
+  full: { name: '無限方案', rooms: Infinity, hunts: Infinity },
 };
 const BAGUA = [['坎', '北'], ['艮', '東北'], ['震', '東'], ['巽', '東南'], ['離', '南'], ['坤', '西南'], ['兌', '西'], ['乾', '西北']];
 const TRIGRAM = ['☵', '☶', '☳', '☴', '☲', '☷', '☱', '☰'];
@@ -14,20 +15,21 @@ const ARRIVE = 0.8, OMEN_SEC = 90, STILL_SEC = 30, SCAN_SEC = 30;
 
 let S;
 function load() {
-  const d = { rooms: [], people: [], active: null, remind: true, seenIntro: false, remindAsked: false };
+  const d = { rooms: [], people: [], active: null, remind: true, seenIntro: false, remindAsked: false, quota: null };
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (!s || typeof s !== 'object' || Array.isArray(s)) return d;
     const rooms = Array.isArray(s.rooms) ? s.rooms.filter(r => r && typeof r === 'object' && typeof r.id === 'string') : [];
     rooms.forEach(r => {
-      r.name = String(r.name || '房間');
+      r.name = String(r.name || '房間'); r.charged = r.charged === true;
       const okRoom = r.scanned && Array.isArray(r.free) && r.free.length && r.start && Number.isFinite(r.start.x);
       if (!okRoom) { r.scanned = false; r.hot = null; if (r.status !== 'clean') r.status = 'new'; }
       if (r.hot && !(Number.isFinite(r.hot.x) && Number.isFinite(r.hot.z))) { r.hot = null; r.status = 'new'; }
       if (r.hot && !r.hotGua) { r.hotGua = '坎'; r.hotDir = '北'; }
     });
     const people = Array.isArray(s.people) ? s.people.filter(x => x && typeof x === 'object' && Number.isFinite(x.qian) && x.id) : [];
-    return { ...d, ...s, rooms, people, active: people.some(x => x.id === s.active) ? s.active : null, remind: s.remind !== false };
+    const quota = s.quota && typeof s.quota.m === 'string' && Number.isInteger(s.quota.n) && s.quota.n >= 0 ? { m: s.quota.m, n: s.quota.n } : null;
+    return { ...d, ...s, quota, rooms, people, active: people.some(x => x.id === s.active) ? s.active : null, remind: s.remind !== false };
   } catch { return d; }
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
@@ -36,6 +38,19 @@ const person = () => S.people.find(p => p.id === S.active);
 const uid = () => Math.random().toString(36).slice(2, 9);
 const fmtDate = d => `${d.getMonth() + 1}/${d.getDate()}`;
 const WEEK = '日一二三四五六';
+
+// ───────── 免費版每月除靈次數 ─────────
+// 對位成功、真正開始尋煞才算一場；同一場失敗再追、中斷後回來、重新掃描都不重複算，鎮煞成功才結束這一場
+const month = () => ymd(new Date()).slice(0, 7);
+const huntsLeft = () => Math.max(0, plan().hunts - (S.quota && S.quota.m === month() ? S.quota.n : 0));
+const canHunt = r => r.charged || huntsLeft() > 0;
+function charge(r) {
+  if (r.charged || plan().hunts === Infinity) return;
+  S.quota = { m: month(), n: (S.quota && S.quota.m === month() ? S.quota.n : 0) + 1 };
+  r.charged = true; save();
+}
+const outOfHunts = () => `本月 ${PLANS.free.hunts} 場免費除靈已用完，下個月 1 日重新計算；訂閱後不限次數`;
+const leftText = () => huntsLeft() ? `本月還可除靈 ${huntsLeft()} 場` : '本月免費除靈已用完';
 
 // 八卦方位：從 from 看 to 的方向，以掃描起點的朝向＋當時指北換算
 function guaOf(r, from, to) {
@@ -80,7 +95,7 @@ function Rooms() {
     <h2>房間</h2>
     <div id="roomList"></div>
     <button class="btn ghost" id="addRoom">＋ 新增房間</button>
-    <p class="dim">免費版可綁定一間房間（綁定這支手機，不能刪除更換）；兩間以上需訂閱。</p>
+    ${Billing.plan() === 'free' ? `<p class="dim">免費版：一間房間（綁定這支手機，不能刪除更換）、每月 ${PLANS.free.hunts} 場除靈，${leftText()}。訂閱後房間和次數都不限。</p>` : ''}
   `);
   const list = $('#roomList');
   if (!S.rooms.length) list.innerHTML = `<div class="card"><p>尚未設定房間。<br>先新增一間，用雷達掃過整個房間，找出陰氣最重的地方。</p></div>`;
@@ -90,12 +105,12 @@ function Rooms() {
       : r.hot ? ['bad', '煞', `陰氣聚於${r.hotDir}方，待除靈`] : ['', '？', '尚未掃描'];
     const el = document.createElement('div');
     el.className = 'card room';
-    el.innerHTML = `<div class="rune ${st[0]}">${st[1]}</div><div class="meta"><b>${r.name}</b><div class="dim">${st[2]}</div></div>${locked ? '<span class="lock">需訂閱</span>' : '<span style="color:var(--gold)">›</span>'}`;
-    el.onclick = () => locked ? go(Plans, '這間房間超出目前方案') : go(Room, r.id);
+    el.innerHTML = `<div class="rune ${st[0]}">${st[1]}</div><div class="meta"><b>${esc(r.name)}</b><div class="dim">${st[2]}</div></div>${locked ? '<span class="lock">需訂閱</span>' : '<span style="color:var(--gold)">›</span>'}`;
+    el.onclick = () => locked ? go(Plans, '免費版只能使用第一間房間；訂閱後房間不限') : go(Room, r.id);
     list.appendChild(el);
   });
   $('#addRoom').onclick = () => {
-    if (S.rooms.length >= plan().rooms) return go(Plans, S.rooms.length >= 2 ? '三間以上請選多房方案' : '第二間房間起需要訂閱');
+    if (S.rooms.length >= plan().rooms) return go(Plans, '免費版只有一間房間；訂閱後房間不限');
     modal(`<h2>新增房間</h2><label class="f">房間名稱</label><input id="rn" placeholder="例如：主臥室" maxlength="10">
       <button class="btn" id="ok">設立</button><button class="btn ghost" id="cc">取消</button>`, m => {
       m.querySelector('#cc').onclick = closeModal;
@@ -112,7 +127,7 @@ function Room(id) {
   const r = S.rooms.find(x => x.id === id);
   const p = person();
   html(`
-    <h2>${r.name}</h2>
+    <h2>${esc(r.name)}</h2>
     ${r.scanned ? `<div class="view3d" id="v3"><div class="tag">${r.hot ? `陰氣聚於 ${r.hotGua}位・${r.hotDir}方` : '此室已淨'}</div><div class="tag2">拖曳可旋轉</div></div>`
       : '<div class="radar-wrap"><canvas class="radar" id="cv"></canvas><div class="radar-label">尚未掃描</div></div>'}
     <div id="act"></div>
@@ -129,22 +144,28 @@ function Room(id) {
     act.innerHTML = `<p>需要一位命格夠重的除靈者，才能壓得住這裡的陰氣。</p><button class="btn" id="ex">設定除靈者</button>`;
     $('#ex').onclick = () => go(Exorcist, r.id);
   } else {
-    act.innerHTML = `<div class="card"><div class="row"><div>除靈者　<b>${p.name}</b><div class="dim">命重 ${Lunar.weightText(p.qian)}</div></div><div style="flex:none;color:var(--gold2);font-size:26px">☯</div></div></div>
-      <button class="btn red" id="hunt">開始除靈</button><button class="btn ghost" id="rescan">重新掃描</button>`;
+    act.innerHTML = `<div class="card"><div class="row"><div>除靈者　<b>${esc(p.name)}</b><div class="dim">命重 ${Lunar.weightText(p.qian)}</div></div><div style="flex:none;color:var(--gold2);font-size:26px">☯</div></div></div>
+      ${plan().hunts === Infinity ? '' : `<p class="dim">${r.charged ? '這一場還沒結束，繼續不會多算次數' : leftText()}</p>`}
+      <button class="btn red" id="hunt">${r.charged ? '繼續除靈' : '開始除靈'}</button><button class="btn ghost" id="rescan">重新掃描</button>`;
     $('#hunt').onclick = () => go(Attune, r.id);
     $('#rescan').onclick = () => go(ScanIntro, r.id);
   }
   $('#back').onclick = () => go(Rooms);
-  if (r.status === 'new' || r.status === 'clean') {
-    // 免費版的那一間房不能刪（避免刪了再建來換房間）
-    if (!(Billing.plan() === 'free' && S.rooms[0].id === r.id)) {
-      const del = document.createElement('button'); del.className = 'btn ghost'; del.textContent = '刪除這間房間';
-      del.onclick = () => modal(`<h2>刪除「${r.name}」？</h2><button class="btn red" id="y">刪除</button><button class="btn ghost" id="n">取消</button>`, m => {
-        m.querySelector('#n').onclick = closeModal;
-        m.querySelector('#y').onclick = () => { S.rooms = S.rooms.filter(x => x !== r); save(); try { RS()?.deleteRoom({ id: r.id }); } catch {} MeshStore.drop(r.id); closeModal(); go(Rooms); };
-      });
-      view.appendChild(del);
-    }
+  // 免費版的那一間房不能刪（避免刪了再建來換房間），但可以清掉掃描資料重來
+  const bound = Billing.plan() === 'free' && S.rooms[0].id === r.id;
+  if (!bound || r.scanned) {
+    const del = document.createElement('button'); del.className = 'btn ghost'; del.id = 'del'; del.textContent = bound ? '清除掃描資料' : '刪除這間房間';
+    const note = bound ? '房間的 3D 掃描、煞點和淨化紀錄會從手機刪除，房間名稱會保留。' : '房間的 3D 掃描和除靈紀錄會從手機刪除，無法復原。';
+    del.onclick = () => modal(`<h2>${bound ? `清除「${esc(r.name)}」的掃描資料？` : `刪除「${esc(r.name)}」？`}</h2><p>${note}</p><button class="btn red" id="y">${bound ? '清除' : '刪除'}</button><button class="btn ghost" id="n">取消</button>`, m => {
+      m.querySelector('#n').onclick = closeModal;
+      m.querySelector('#y').onclick = () => {
+        const i = S.rooms.indexOf(r);
+        if (bound) S.rooms[i] = { id: r.id, name: r.name, status: 'new', charged: r.charged }; else S.rooms.splice(i, 1);
+        save(); try { RS()?.deleteRoom({ id: r.id }); } catch {} MeshStore.drop(r.id); closeModal();
+        bound ? go(Room, r.id) : go(Rooms);
+      };
+    });
+    view.appendChild(del);
   }
 }
 
@@ -239,7 +260,7 @@ function ScanIntro(id) {
   html(`
     <div class="step-dots"><i class="on"></i><i></i><i></i></div>
     <h2>開壇掃描</h2>
-    <div class="card paper"><p>一、站在「${r.name}」裡，手機直立、鏡頭朝前。<br>二、按下開始，慢慢轉身環視：地板、每面牆、床櫃桌椅都要掃到，掃過的地方會長出金色網格。<br>三、掃好按「完成掃描」，3D 雷達會把整個房間連同顏色立體重現。</p></div>
+    <div class="card paper"><p>一、站在「${esc(r.name)}」裡，手機直立、鏡頭朝前。<br>二、按下開始，慢慢轉身環視：地板、每面牆、床櫃桌椅都要掃到，掃過的地方會長出金色網格。<br>三、掃好按「完成掃描」，3D 雷達會把整個房間連同顏色立體重現。</p></div>
     <p class="dim">有光達的 iPhone（Pro 系列）會掃出完整的立體房間；其他 iPhone 會掃成彩色點雲。相機影像只在手機上處理，不錄影、不上傳。</p>
     <p class="hint" id="hint"></p>
     <p class="hint" id="scanStep" style="text-align:center;min-height:1.2em"></p>
@@ -255,15 +276,14 @@ function ScanIntro(id) {
     await within(Motion.enable(), 3000);
     const north = Motion.compass;
     const rs = RS();
-    if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請回報開發者'); return go(DemoScan, id); }
+    if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請關掉 App 再打開一次'); return go(DemoScan, id); }
     $('#go').disabled = true;
     step('正在開啟相機…');
     // 相機畫面 5 秒內沒出來：問原生端卡在哪一步，顯示出來並讓按鈕可以再按
     const watch = setTimeout(async () => {
-      let info = null; try { info = await within(rs.info(), 2000); } catch (e) { info = { step: '查詢失敗：' + (e?.message || e) }; }
+      let info = null; try { info = await within(rs.info(), 2000); } catch {}
       if (info?.scanning) return step('');   // 相機有開、正在掃描，不是卡住
-      const where = info === '__timeout' ? '原生端沒有回應' : (info?.step || '不明');
-      step('相機沒有打開（' + where + '｜' + (rs.diag ? rs.diag() : '') + '），請截圖這行給開發者，再按一次試試');
+      step('相機沒有打開，請再按一次。還是不行的話，到 iPhone「設定 › 找煞」確認相機已開啟');
       $('#go').disabled = false;
     }, 5000);
     try {
@@ -277,8 +297,8 @@ function ScanIntro(id) {
       clearTimeout(watch);
       $('#go').disabled = false;
       const m = String((e && (e.code || e.message)) || e);
-      step(/cancel/i.test(m) ? '' : '掃描失敗：' + m.slice(0, 80));
-      if (!/cancel/i.test(m)) toast('掃描沒有完成，請再試一次（' + m.slice(0, 60) + '）');
+      step('');
+      if (!/cancel/i.test(m)) toast(/相機權限/.test(m) ? '沒有相機權限，請到 iPhone「設定 › 找煞」打開相機' : '掃描沒有完成，請再試一次。還是不行的話，關掉 App 再打開');
     }
   };
 }
@@ -390,8 +410,8 @@ function Exorcist(roomId) {
     <h2>設定除靈者</h2>
     <p class="dim">以生辰換算八字與「稱骨」命重。命重${Lunar.weightText(MIN_QIAN)}以上，才壓得住陰氣。</p>
     <div class="card">
-      <label class="f">姓名</label><input id="nm" maxlength="8" value="${p ? p.name : ''}" placeholder="除靈者姓名">
-      <label class="f">出生日期（國曆）</label><input id="bd" type="date" value="${p ? p.bd : '1990-06-15'}" min="1901-01-01" max="2099-12-31">
+      <label class="f">姓名</label><input id="nm" maxlength="8" value="${p ? esc(p.name) : ''}" placeholder="除靈者姓名">
+      <label class="f">出生日期（國曆）</label><input id="bd" type="date" value="${p ? p.bd : '1990-06-15'}" min="1901-01-01" max="${ymd(new Date())}">
       <label class="f">出生時辰</label><select id="bh">${Lunar.ZHI.split('').map((z, i) =>
         `<option value="${(i * 2 + 23) % 24}" ${p && p.bh == (i * 2 + 23) % 24 ? 'selected' : ''}>${z}時（${String((i * 2 + 23) % 24).padStart(2, '0')}:00–${String((i * 2 + 1) % 24).padStart(2, '0')}:00）</option>`).join('')}</select>
       <button class="btn" id="calc">推算命重</button>
@@ -414,7 +434,7 @@ function Exorcist(roomId) {
         ? (w.qian >= 50 ? '命格極重，百邪不侵，可任主法' : '命格夠重，可擔任除靈者')
         : '命格偏輕，易招陰，不宜親自除靈。<br>請改由家中命格較重的人擔任。'}</p>
     </div>
-    ${ok && fresh ? `<button class="btn red" id="use">由${pp.name || '此人'}主法</button>` : ''}
+    ${ok && fresh ? `<button class="btn red" id="use">由${esc(pp.name) || '此人'}主法</button>` : ''}
     ${!ok && fresh ? `<button class="btn ghost" id="other">換一個人推算</button>` : ''}`;
     if (fresh) {
       $('#use') && ($('#use').onclick = () => {
@@ -427,49 +447,88 @@ function Exorcist(roomId) {
     }
   };
   $('#calc').onclick = () => {
+    const bd = $('#bd').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bd) || bd < '1901-01-01' || bd > ymd(new Date())) {
+      $('#out').innerHTML = '<div class="card"><p>請選擇正確的出生日期（1901 年到今天）。</p></div>'; return;
+    }
     Sound.init(); Sound.woodfish();
     show({ name: $('#nm').value.trim() || '除靈者', bd: $('#bd').value, bh: $('#bh').value, id: p && p.name === $('#nm').value.trim() ? p.id : null }, true);
   };
   if (p) show(p, false);
+  const drop = x => modal(`<h2>刪除「${esc(x.name)}」？</h2><p>姓名與生辰會從手機刪除，無法復原。</p><button class="btn red" id="y">刪除</button><button class="btn ghost" id="n">取消</button>`, m => {
+    m.querySelector('#n').onclick = closeModal;
+    m.querySelector('#y').onclick = () => {
+      S.people = S.people.filter(o => o.id !== x.id);
+      if (S.active === x.id) S.active = S.people.length ? S.people[0].id : null;
+      save(); closeModal(); go(Exorcist, roomId);
+    };
+  });
+  if (p) {
+    const b = document.createElement('button'); b.className = 'btn ghost'; b.id = 'delMe'; b.textContent = `刪除${p.name}的資料`;
+    b.onclick = () => drop(p); view.appendChild(b);
+  }
   if ($('#others')) S.people.filter(x => x.id !== S.active).forEach(x => {
     const c = document.createElement('div'); c.className = 'card row';
-    c.innerHTML = `<div><b>${x.name}</b><div class="dim">命重 ${Lunar.weightText(x.qian)}</div></div><button class="btn ghost" style="flex:none;width:auto;margin:0">改由他主法</button>`;
-    c.querySelector('button').onclick = () => { S.active = x.id; save(); go(Exorcist, roomId); };
+    c.innerHTML = `<div><b>${esc(x.name)}</b><div class="dim">命重 ${Lunar.weightText(x.qian)}</div></div><button class="btn ghost use" style="flex:none;width:auto;margin:0">改由此人主法</button><button class="btn ghost del" style="flex:none;width:auto;margin:0" aria-label="刪除${esc(x.name)}">刪除</button>`;
+    c.querySelector('.del').onclick = () => drop(x);
+    c.querySelector('.use').onclick = () => { S.active = x.id; save(); go(Exorcist, roomId); };
     $('#others').appendChild(c);
   });
 }
 
 // ───────── 對位與尋煞（在 3D 房間裡找） ─────────
 function Attune(id) {
-  setTab('rooms');
   const r = S.rooms.find(x => x.id === id);
+  if (!canHunt(r)) return go(Plans, outOfHunts());
+  setTab('rooms');
   html(`
     <div class="step-dots"><i class="on"></i><i class="on"></i><i class="on"></i></div>
     <h2>法器對位</h2>
     <div class="view3d" id="v3"><div class="tag" id="tag">對位中…</div></div>
     <div class="card paper"><p id="msg">拿起手機、鏡頭朝前，在房裡慢慢環視，讓法器認出這個房間。</p></div>
-    <p class="dim">建議戴上耳機或把音量開大：越靠近煞點，聲音越大、越急。</p>
+    <p class="dim">建議戴上耳機或把音量開大：越靠近煞點，聲音越大、越急。沒聽到聲音時，請關掉靜音模式並調高音量。</p>
     <button class="btn ghost hidden" id="align">對不上？站回起點（綠點）重新對位</button>
     <button class="btn ghost" id="back">‹ 返回</button>
   `);
   const v = show3d(r, { hidden: true }); v.setMe(r.start);
   $('#back').onclick = () => go(Room, id);
   Sound.init();
-  let done = false;
-  const ready = () => { if (done) return; done = true; Sound.bowl(196, 0.3); buzz(100); go(Hunt, id); };
+  let done = false, gone = false;
+  cleanup.push(() => { gone = true; });
+  // 相機停了（沒權限、被其他 App 佔用）：說明原因，給重試
+  const failed = () => {
+    if (done || gone) return;
+    $('#tag').textContent = '相機沒有啟動';
+    $('#msg').textContent = Tracker.error && Tracker.error.denied
+      ? '沒有相機權限，法器看不到房間。請到 iPhone「設定 › 找煞」打開相機，再回來按「再試一次」。'
+      : '相機停止了，可能被其他 App 佔用。關掉其他使用相機的 App，再按「再試一次」。';
+    const b = $('#align'); b.textContent = '再試一次'; b.disabled = false; b.classList.remove('hidden');
+    b.onclick = () => go(Attune, id);
+  };
+  const ready = () => { if (done) return; done = true; charge(r); Sound.bowl(196, 0.3); buzz(100); go(Hunt, id); };
   const watch = Tracker.on(() => {
+    if (Tracker.error) return failed();
     v.setMe(Tracker.pose);
     if (Tracker.ready) ready();
     else $('#tag').textContent = Tracker.state === 'relocalizing' ? '對位中：慢慢環視房間…' : '法器啟動中…';
   });
   cleanup.push(watch);
   const atStart = () => {
+    if (done || gone) return;
+    if (Tracker.error) return failed();
     $('#msg').textContent = '站回綠點（掃描起點），面向當時的方向，按下「我已站定」。';
     $('#align').textContent = '我已站定・從起點對位';
     $('#align').classList.remove('hidden');
-    $('#align').onclick = async () => { $('#align').disabled = true; await Tracker.start(r.id, { useMap: false, align: r.start }); };
+    $('#align').onclick = async () => {
+      const b = $('#align'); b.disabled = true; $('#tag').textContent = '法器啟動中…';
+      try { await Tracker.start(r.id, { useMap: false, align: r.start }); } catch { return failed(); }
+      if (gone && !done) return Tracker.stop();
+      const t = setTimeout(() => { if (!done && !gone) b.disabled = false; }, 8000);
+      cleanup.push(() => clearTimeout(t));
+    };
   };
   Tracker.start(r.id, { useMap: true, simStart: r.start }).then(res => {
+    if (gone && !done) return Tracker.stop();
     if (!Tracker.native) return ready();
     if (!res.hasMap) return atStart();
     const t = setTimeout(() => { if (!done) atStart(); }, 25000);
@@ -496,6 +555,7 @@ function Hunt(id, moved) {
   Sound.startDrone();
   let arrived = false;
   const update = () => {
+    if (Tracker.native && Tracker.error) return go(Attune, id);
     const p = Tracker.pose;
     v.setMe(p);
     const d = Math.hypot(p.x - r.hot.x, p.z - r.hot.z);
@@ -555,7 +615,7 @@ function Ritual(id) {
       <svg viewBox="0 0 260 260"><circle cx="130" cy="130" r="120" fill="none" stroke="#4a3520" stroke-width="8"/>
       <circle id="ring" cx="130" cy="130" r="120" fill="none" stroke="#d9b25f" stroke-width="8" stroke-linecap="round"
         stroke-dasharray="754" stroke-dashoffset="754" transform="rotate(-90 130 130)"/></svg>
-      <div class="talisman"><div class="t1">敕令</div><div class="t2">鎮</div><div class="t3">${r.name}安宅</div></div>
+      <div class="talisman"><div class="t1">敕令</div><div class="t2">鎮</div><div class="t3">${esc(r.name)}安宅</div></div>
     </div>
     <div class="count" id="cnt">${STILL_SEC}</div>
     <div class="chant" id="chant">凝神靜氣</div>
@@ -570,6 +630,7 @@ function Ritual(id) {
   let held = 0, lastBowl = -1, ci = 0, lastStillWarn = 0;
   Sound.bowl(196, 0.5);
   const tick = setInterval(() => {
+    if (Tracker.native && Tracker.error) return go(Attune, id);
     if (!Tracker.isStill()) {
       if (held > 0 && Date.now() - lastStillWarn > 1500) {
         lastStillWarn = Date.now();
@@ -597,7 +658,7 @@ function judge(r) {
   let chance = 0.3 + Math.min(0.3, Math.max(0, (p.qian - MIN_QIAN) * 0.025)) + (today.score >= 4 ? 0.15 : 0);
   const ok = r.fails >= 2 || Math.random() < chance;     // 第三次必成
   if (ok) {
-    r.status = 'clean'; r.cleanAt = Date.now(); r.hot = null; r.blobs = null; r.fails = 0;
+    r.status = 'clean'; r.cleanAt = Date.now(); r.hot = null; r.blobs = null; r.fails = 0; r.charged = false;
     save(); Sound.bowl(147, 0.7); setTimeout(() => Sound.bowl(220, 0.4), 1800); buzz([600]);
     go(Success, r.id);
   } else {
@@ -609,6 +670,7 @@ function judge(r) {
   }
 }
 
+function resultAd() { let here = true; cleanup.push(() => { here = false; }); Ads.interstitial(() => here); }
 function Fail(id) {
   setTab('rooms');
   const r = S.rooms.find(x => x.id === id);
@@ -624,7 +686,7 @@ function Fail(id) {
   `);
   $('#again').onclick = () => { Sound.init(); go(Hunt, id, `煞氣往${dir}方逃了，跟著聲音追`); };
   $('#stop').onclick = () => go(Room, id);
-  Ads.interstitial();
+  resultAd();
 }
 
 function Success(id) {
@@ -635,8 +697,8 @@ function Success(id) {
     <div class="stamp">淨</div>
     <h2 style="justify-content:center">除靈完成</h2>
     <div class="card paper" style="text-align:center">
-      <b style="font-size:20px">${r.name}・已淨化</b>
-      <p>主法　${p.name}（命重 ${Lunar.weightText(p.qian)}）<br>
+      <b style="font-size:20px">${esc(r.name)}・已淨化</b>
+      <p>主法　${esc(p.name)}（命重 ${Lunar.weightText(p.qian)}）<br>
       ${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}　農曆${Lunar.lunarText(Lunar.toLunar(now))}・${Lunar.yinScore(now).gz}日</p>
       <p style="font-size:13px">陰氣隨時節回聚。下次巡查：${fmtDate(next.date)}（${WEEK[next.date.getDay()]}）${next.hour.name}</p>
     </div>
@@ -648,7 +710,7 @@ function Success(id) {
     const r2 = await shareText(`我用「找煞」幫${r.name}找到煞點並完成淨化（${p.name}主法，命重${Lunar.weightText(p.qian)}）。下次陰日：${fmtDate(next.date)} ${next.hour.name}。`);
     if (r2 === 'copied') $('#share').textContent = '已複製';
   };
-  Ads.interstitial();
+  resultAd();
 }
 
 // ───────── 陰氣曆 ─────────
@@ -699,23 +761,23 @@ const TERMS = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 function Plans(reason) {
   setTab('plans');
   const cur = Billing.plan();
-  const price = k => Billing.price(k) || PLANS[k].price;
+  // 價格只顯示 App Store 回傳的當地價格
+  const price = k => Billing.price(k) ? Billing.price(k) + '／月' : '每月訂閱';
   html(`
     ${typeof reason === 'string' ? `<div class="card" style="border-color:var(--cinnabar)">${reason}</div>` : ''}
     <h2>方案</h2>
     ${TEST_UNLOCK ? '<div class="card" style="border-color:var(--jade)">手機測試版：全部功能已解鎖、沒有廣告，不需要購買。正式版會恢復訂閱與廣告。</div>' : ''}
     ${Object.entries(PLANS).map(([k, p]) => `
       <div class="card plan ${cur === k ? 'cur' : ''}">
-        ${cur === k ? '<span class="badge">目前方案</span>' : k === 'multi' ? '<span class="badge" style="background:#6d4a1d">三間以上</span>' : ''}
-        <b style="font-size:18px">${p.name}</b> <span class="price">${k === 'free' ? '免費' : price(k) + '／月'}</span>
-        <ul>${k === 'free' ? '<li>一間房間（綁定這支手機）</li><li>陰氣曆與陰日提醒</li><li>有廣告</li>'
-          : k === 'guard' ? '<li>兩間房間</li><li>無廣告</li><li>陰氣曆與陰日提醒</li>'
-          : '<li>三間以上，不限間數（比守宅方案每月多 NT$30）</li><li>無廣告</li><li>陰氣曆與陰日提醒</li>'}</ul>
+        ${cur === k ? '<span class="badge">目前方案</span>' : ''}
+        <b style="font-size:18px">${p.name}</b> <span class="price">${k === 'free' ? 'NT$0' : price(k)}</span>
+        <ul>${k === 'free' ? `<li>一間房間（綁定這支手機）</li><li>每月 ${p.hunts} 場除靈${cur === 'free' ? `（${leftText()}）` : ''}</li><li>陰氣曆與陰日提醒</li><li>有廣告</li>`
+          : '<li>房間不限間數</li><li>除靈不限次數</li><li>完全沒有廣告</li><li>陰氣曆與陰日提醒</li>'}</ul>
         ${cur !== k && k !== 'free' ? `<button class="btn" data-k="${k}">訂閱${p.name}</button>` : ''}
       </div>`).join('')}
     <p class="hint" id="msg"></p>
     <div class="row"><button class="btn ghost" id="restore">恢復購買</button><button class="btn ghost" id="manage">管理訂閱</button></div>
-    <p class="dim">每月自動續訂，費用從 Apple 帳號扣款；到期前 24 小時內沒有取消就會自動續訂。可隨時在 iPhone「設定 › Apple 帳號 › 訂閱」取消。</p>
+    <p class="dim">每月自動續訂，價格以 App Store 付款畫面為準，費用從 Apple 帳號扣款；到期前 24 小時內沒有取消就會自動續訂。可隨時在 iPhone「設定 › Apple 帳號 › 訂閱」取消。</p>
     <p class="dim"><a href="${TERMS}" style="color:var(--gold)">使用條款（EULA）</a>　<a href="${PRIVACY}" style="color:var(--gold)">隱私權政策</a></p>
   `);
   const msg = t => { $('#msg').textContent = t; };
@@ -726,15 +788,15 @@ function Plans(reason) {
     if (r.ok) { buzz(80); Sound.bowl(220, 0.35); go(Plans); }
     else msg(r.cancel ? '' : r.pending ? '付款處理中，完成後會自動開通' : r.error);
   });
-  $('#restore').onclick = async () => { msg('恢復中…'); const r = await Billing.restore(); r.ok ? go(Plans) : msg(r.error); };
+  $('#restore').onclick = async () => { msg('恢復中…'); const r = await Billing.restore(); if (!r.ok) return msg(r.error); if (Billing.plan() === 'free') return msg('沒有可恢復的訂閱'); go(Plans); };
   $('#manage').onclick = () => Billing.manage();
 }
 
 function About() {
   modal(`<h2>關於找煞</h2>
     <p>以民俗信仰為題的互動儀式體驗：3D 房間投影、八字稱骨、跟著聲音尋找煞點、頌缽鎮煞、陰氣曆提醒。</p>
-    <p class="dim">本 App 僅供娛樂，不具任何科學偵測或宗教效力。雷達、磁場、煞氣值都是遊戲裡的法器設定，由手機的方位、步伐、隨機數與農曆推算產生，不代表真實存在的物理量或靈體。</p>
-    <p class="dim">生辰、房間與掃描資料只存在這支手機，不會上傳。</p>
+    <p class="dim">本 App 僅供娛樂，不具任何科學偵測或宗教效力。雷達、磁場、煞氣值都是遊戲裡的法器設定，由隨機數與農曆推算產生，再放進你掃描的房間裡，不代表真實存在的物理量或靈體。</p>
+    <p class="dim">生辰、房間與掃描資料只存在這支手機，不會上傳給我們；相機影像不錄影、不儲存。</p>
     <p class="dim"><a href="privacy.html" style="color:var(--gold)">隱私權政策</a>　聯絡：toget300@gmail.com</p>
     <button class="btn" id="ok">知道了</button>`, m => m.querySelector('#ok').onclick = () => { closeModal(); S.seenIntro = true; save(); });
 }
@@ -744,20 +806,6 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 HUNT_FLOW.add(Ritual); HUNT_FLOW.add(Fail);
 go(Rooms);
 
-// 上次在掃描時當掉：原生端留下的紀錄，顯示出來方便截圖回報
-(async () => {
-  try {
-    const info = RS() && await RS().info();
-    if (!info?.lastCrash) return;
-    const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-    modal(`<h2>上次掃描時 App 當掉了</h2><p>請截圖這個畫面傳給開發者，會照這份紀錄修正。</p>
-      <pre style="white-space:pre-wrap;font-size:11px;max-height:50vh;overflow:auto;text-align:left">${esc(info.lastCrash)}</pre>
-      <button class="btn" id="cp">複製紀錄</button><button class="btn ghost" id="n">關閉</button>`, m => {
-      m.querySelector('#n').onclick = closeModal;
-      m.querySelector('#cp').onclick = () => { try { navigator.clipboard.writeText(info.lastCrash); toast('已複製'); } catch {} };
-    });
-  } catch {}
-})();
 if (!S.seenIntro) About();
 statusBar();
 Ads.listen();

@@ -129,6 +129,8 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
             self.relocalized = !hasMap
             self.lastEmit = 0
             s.run(config, options: [.resetTracking, .removeExistingAnchors])
+            // 尋煞和鎮煞時不會一直碰螢幕，不能讓手機自動鎖定
+            UIApplication.shared.isIdleTimerDisabled = true
             call.resolve(["hasMap": hasMap])
         }
     }
@@ -152,6 +154,13 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
         tracker?.pause()
         tracker?.delegate = nil
         tracker = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    // 相機沒權限或中斷：告訴網頁端顯示原因和重試
+    public func session(_ session: ARSession, didFailWithError error: Error) {
+        let denied = (error as? ARError)?.code == .cameraUnauthorized
+        emit("trackError", ["denied": denied])
     }
 
     public func session(_ session: ARSession, didUpdate frame: ARFrame) {

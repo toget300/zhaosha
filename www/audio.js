@@ -3,6 +3,8 @@ const Sound = (() => {
   let ctx, master, drone, droneGain, pulseTimer, level = 0;
   function init() {
     if (ctx) { ctx.resume(); return; }
+    // iOS 16.4 以上：尋煞靠聲音，所以靜音模式下也要播得出來
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
   }

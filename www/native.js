@@ -32,24 +32,22 @@ const RoomScanNative = (() => {
       }
       return CAP.Plugins?.RoomScan?.addListener ? CAP.Plugins.RoomScan.addListener(ev, fn) : CAP.addListener('RoomScan', ev, fn);
     },
-    // 回報用：哪條管道在、Capacitor 看到哪些外掛
-    diag: () => `直通${direct() ? '有' : '無'}・旗標${window.__zsNative || 0}・外掛[${Object.keys(CAP.Plugins || {}).join(',')}]`,
   };
 })();
 // 手機測試版：訂閱全開、不載廣告。送審前一定改回 false（Codemagic 送審流程會檢查）
-const TEST_UNLOCK = true;
+const TEST_UNLOCK = false;
 
 // ───────── 訂閱 ─────────
 const Billing = (() => {
   const KEY = 'zs.ent';
-  const IDS = { guard: 'tw.zhaosha.app.guard', multi: 'tw.zhaosha.app.multi' };
-  const ORDER = ['guard', 'multi'];
+  const IDS = { full: 'tw.zhaosha.app.full' };
+  const ORDER = ['full'];
   const prices = {};
   let ready = false, onChange = () => {};
   const NP = () => plug('NativePurchases');
   const keyOf = id => ORDER.find(k => IDS[k] === id);
   function plan() {
-    if (TEST_UNLOCK) return 'multi';
+    if (TEST_UNLOCK) return 'full';
     if (!NATIVE) return 'free';
     try {
       const e = JSON.parse(localStorage.getItem(KEY)) || {};
@@ -59,6 +57,7 @@ const Billing = (() => {
     } catch { return 'free'; }
   }
   const save = e => { try { localStorage.setItem(KEY, JSON.stringify(e)); } catch {} };
+  let known = plan();   // 畫面目前依據的方案；到期時 plan() 會自己變，所以另外記
   async function refresh() {
     const { purchases = [] } = await NP().getPurchases({ productType: 'subs' });
     let best = null;
@@ -68,9 +67,8 @@ const Billing = (() => {
       if (!active || p.revocationDate) continue;
       if (!best || ORDER.indexOf(k) > ORDER.indexOf(best.plan)) best = { plan: k, exp: p.expirationDate || null };
     }
-    const before = plan();
     save(best || { plan: 'free' });
-    if (plan() !== before) onChange();
+    if (plan() !== known) { known = plan(); onChange(); }
   }
   async function finish(tx) { try { if (tx?.transactionId) await NP().finishTransaction({ transactionId: String(tx.transactionId) }); } catch {} }
   async function init(changed) {
@@ -86,6 +84,8 @@ const Billing = (() => {
     } catch {}
     await refresh().catch(() => {});
     onChange();
+    // 回到前景再確認一次：續訂後更新到期日，退訂後恢復免費版
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
   }
   async function buy(k) {
     if (!NATIVE) return { error: '請在 iPhone 的「找煞」App 裡訂閱' };
@@ -115,12 +115,12 @@ const Billing = (() => {
   return { plan, init, buy, restore, manage, price: k => prices[k], native: NATIVE };
 })();
 
-// ───────── 廣告（只有免費版；訂閱任一方案即全部移除）─────────
+// ───────── 廣告（只有免費版；訂閱後全部移除）─────────
 // 不問追蹤權限（ATT），一律非個人化廣告。ID 在 AdMob 建好 App 後填入；空白就不載入廣告
 const Ads = (() => {
   const TESTING = false;
-  const BANNER = TESTING ? 'ca-app-pub-3940256099942544/2934735716' : '';
-  const INTER = TESTING ? 'ca-app-pub-3940256099942544/4411468910' : '';
+  const BANNER = TESTING ? 'ca-app-pub-3940256099942544/2934735716' : 'ca-app-pub-4525005739426311/3968482709';
+  const INTER = TESTING ? 'ca-app-pub-3940256099942544/4411468910' : 'ca-app-pub-4525005739426311/1108329736';
   const A = () => plug('AdMob');
   let started = null, shown = false, created = false;
   const on = () => !TEST_UNLOCK && !!(A() && BANNER);
@@ -128,24 +128,34 @@ const Ads = (() => {
     await A().initialize({ initializeForTesting: TESTING });
     try { const i = await A().requestConsentInfo(); if (i.isConsentFormAvailable && i.status === 'REQUIRED') await A().showConsentForm(); } catch {}
   })().catch(() => {}));
-  async function sync() {
+  const free = () => Billing.plan() === 'free';
+  // 排隊執行：啟動廣告要等幾秒，這段時間可能剛好完成訂閱，所以等完要再看一次方案
+  let queue = Promise.resolve();
+  const sync = () => (queue = queue.then(apply));
+  async function apply() {
     if (!on()) return;
-    const want = Billing.plan() === 'free';
+    const want = free();
     try {
       if (want && !shown) {
         await start();
+        if (!free()) return;
         if (created) await A().resumeBanner();
         else { await A().showBanner({ adId: BANNER, adSize: 'ADAPTIVE_BANNER', position: 'BOTTOM_CENTER', margin: 0, isTesting: TESTING, npa: true }); created = true; }
         shown = true;
-      } else if (!want && created) { await A().removeBanner(); created = shown = false; }
+      } else if (!want && created) { await A().removeBanner(); created = shown = false; document.documentElement.style.setProperty('--ad-h', '0px'); }
     } catch {}
   }
   // 每次儀式結束後（成功或失敗）一則插頁廣告，至少間隔 3 分鐘
-  let last = 0;
-  async function interstitial() {
-    if (!on() || !INTER || Billing.plan() !== 'free' || Date.now() - last < 180e3) return;
-    last = Date.now();
-    try { await start(); await A().prepareInterstitial({ adId: INTER, isTesting: TESTING, npa: true }); await A().showInterstitial(); } catch {}
+  // still()：廣告載入要幾秒，玩家若已離開結果頁（例如又開始尋煞）就不跳出來打斷
+  let last = 0, busy = false;
+  async function interstitial(still = () => true) {
+    if (busy || !on() || !INTER || !free() || Date.now() - last < 180e3) return;
+    busy = true;
+    try {
+      await start(); await A().prepareInterstitial({ adId: INTER, isTesting: TESTING, npa: true });
+      if (free() && still()) { last = Date.now(); await A().showInterstitial(); }
+    } catch {}
+    busy = false;
   }
   function listen() {
     if (!on()) return;

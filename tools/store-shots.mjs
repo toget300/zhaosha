@@ -1,56 +1,72 @@
 // App Store 截圖（6.3 吋 1206×2622、6.9 吋 1290×2796），用真的畫面操作再加標題
 // node tools/store-shots.mjs  → screenshots/<size>/zh-Hant/01-….png
+// 原生端用 native-sim.mjs 同一套假橋接；房間是示範臥室（DEMO_ROOM），不是 iPhone 實掃
 import { pathToFileURL } from 'url';
 import fs from 'fs';
 const { chromium } = await import(pathToFileURL('C:/Projects/wordfridge/node_modules/playwright/index.mjs').href);
 const ROOT = 'C:/Projects/zhaosha/';
 const SIZES = { '6.3': [402, 874], '6.9': [430, 932] };
 const CAPTIONS = [
-  ['01-scan-result', '3D 雷達找出煞點', '走一圈，標出家裡陰氣最重的地方'],
-  ['02-scanning', '繞房間一圈立體成形', '牆面浮現點雲，畫出房間投影'],
-  ['03-bazi', '八字稱骨算命重', '命重夠的人，才壓得住陰氣'],
-  ['04-hunt', '跟著聲音逼近煞點', '越靠近，低鳴越大、脈衝越急'],
-  ['05-ritual', '頌缽聲中鎮煞', '定點靜止 30 秒，手一晃就重來'],
-  ['06-calendar', '陰氣最重的夜晚提醒你', '依農曆朔望與干支，每週 2～3 次'],
+  ['01-scan-result', '把房間掃成立體投影', '標出煞點方位，拖曳就能旋轉看'],
+  ['02-hunt', '跟著聲音逼近煞點', '越靠近，低鳴越大、脈衝越急'],
+  ['03-ritual', '頌缽聲中鎮煞', '站定 30 秒，手一晃就重來'],
+  ['04-bazi', '八字稱骨算命重', '命重夠的人，才壓得住陰氣'],
+  ['05-success', '鎮住了，蓋上淨印', '把結果分享給家人朋友'],
+  ['06-calendar', '陰日到了提醒你', '依農曆朔望與干支推算'],
 ];
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+// 走到離煞點約 1.7 公尺先停住，設 window.__release 才走完
+const bridge = () => {
+  const calls = window.__calls = [];
+  window.Capacitor = { isNativePlatform: () => true, Plugins: {}, convertFileSrc: u => u, getPlatform: () => 'ios' };
+  const reply = (id, ok, d) => window.__zsRoomScan('reply', ok ? { id, ok, data: d } : { id, ok, message: d, code: '' });
+  const pose = (x, z, yaw) => window.__zsRoomScan('event', { name: 'pose', data: { x, y: 1.4, z, yaw, state: 'normal', relocalized: true } });
+  let scanning = false, timer;
+  const post = ({ id, method, args }) => {
+    calls.push([method, args]);
+    const needId = ['scan', 'meshUrl', 'startTracking'].includes(method);
+    if (needId && typeof args.id !== 'string') return reply(id, false, 'missing id');
+    if (method === 'info') return setTimeout(() => reply(id, true, { lidar: true, step: 'x', scanning }), 20);
+    if (method === 'scan') { scanning = true; return setTimeout(() => { scanning = false; reply(id, true, { kind: 'mesh', mapSaved: true, start: { ...window.DEMO_ROOM.start, state: 'normal', relocalized: true } }); }, 8000); }
+    if (method === 'meshUrl') {
+      const m = window.DEMO_ROOM.mesh(), nv = m.pos.length / 3, idx = Uint32Array.from(m.idx), buf = new ArrayBuffer(12 + nv * 16 + idx.length * 4), dv = new DataView(buf);
+      [90, 83, 77, 49].forEach((c, i) => dv.setUint8(i, c)); dv.setUint32(4, nv, true); dv.setUint32(8, idx.length, true);
+      new Float32Array(buf, 12, nv * 3).set(m.pos); new Uint8Array(buf, 12 + nv * 12, nv * 4).set(m.rgba); new Uint32Array(buf, 12 + nv * 16, idx.length).set(idx);
+      return reply(id, true, { url: URL.createObjectURL(new Blob([buf])), exists: true });
+    }
+    if (method === 'startTracking') {
+      const s = window.DEMO_ROOM.start; let k = 0; clearInterval(timer);
+      timer = setInterval(() => { const h = JSON.parse(localStorage.getItem('zhaosha.v2')).rooms[0].hot; if (!h) return; const far = Math.hypot(h.x - s.x, h.z - s.z); k = Math.min(window.__release ? 1 : Math.max(0, 1 - 1.7 / far), k + 0.02); pose(s.x + (h.x - s.x) * k, s.z + (h.z - s.z) * k, s.yaw); }, 70);
+      return reply(id, true, { hasMap: true });
+    }
+    if (method === 'stopTracking') clearInterval(timer);
+    reply(id, true, {});
+  };
+  window.webkit = { messageHandlers: { roomscan: { postMessage: m => setTimeout(() => post(structuredClone(m)), 5) } } };
+};
+const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files'] });
 for (const [size, [w, h]] of Object.entries(SIZES)) {
   const raw = `${ROOT}screenshots/raw/${size}/`, out = `${ROOT}screenshots/${size}/zh-Hant/`;
-  fs.mkdirSync(raw, { recursive: true }); fs.mkdirSync(out, { recursive: true });
+  for (const d of [raw, out]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
   const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'zh-TW' });
   const p = await ctx.newPage();
+  p.on('pageerror', e => { console.log('頁面錯誤', e.stack); process.exitCode = 1; });
+  await p.addInitScript(bridge);
   await p.goto(`file:///${ROOT}www/index.html`);
-  // 真機有感測器時不會出現方向鍵；截圖時把手動移動區藏起來
-  await p.addStyleTag({ content: '.dpad,.sim-note{display:none!important} *:focus{outline:none!important}' });
-  const keep = async n => { await p.waitForTimeout(900); await p.screenshot({ path: raw + n + '.png' }); };
+  await p.addStyleTag({ content: '*:focus{outline:none!important}' });
+  const keep = async (n, wait = 900) => { await p.waitForTimeout(wait); await p.screenshot({ path: raw + n + '.png' }); };
   await p.click('#ok');
   await p.click('#addRoom'); await p.fill('#rn', '主臥室'); await p.click('#ok');
   await p.click('#scan'); await p.click('#go');
-  const walk = ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowDown'];
-  for (const k of walk) { await p.keyboard.press(k); await p.waitForTimeout(90); }
-  await keep('02-scanning');
-  await p.evaluate(() => { document.querySelector('#done').disabled = false; });
-  await p.click('#done'); await p.waitForTimeout(1500); await keep('01-scan-result');
+  await p.waitForSelector('#next', { timeout: 40000 }); await keep('01-scan-result', 8000);
   await p.click('#next'); await p.fill('#nm', '阿明'); await p.fill('#bd', '1985-03-15'); await p.selectOption('#bh', '13');
   await p.click('#calc'); await p.waitForTimeout(400);
-  await p.evaluate(() => document.querySelector('main').scrollTo(0, 230)); await keep('03-bazi');
-  await p.click('#use'); await p.click('#go');
-  const hot = await p.evaluate(() => JSON.parse(localStorage.getItem('zhaosha.v1')).rooms[0].hot);
-  for (let i = 0; i < 40; i++) {
-    const c = await p.evaluate(() => Motion.pos), dx = hot.x - c.x, dy = hot.y - c.y;
-    if (Math.hypot(dx, dy) < 1.4) break;
-    await p.keyboard.press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowUp' : 'ArrowDown'));
-    await p.waitForTimeout(60);
-  }
-  await keep('04-hunt');
-  for (let i = 0; i < 20; i++) {
-    const c = await p.evaluate(() => Motion.pos), dx = hot.x - c.x, dy = hot.y - c.y;
-    if (Math.hypot(dx, dy) < 0.7) break;
-    await p.keyboard.press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowUp' : 'ArrowDown'));
-    await p.waitForTimeout(60);
-  }
-  await p.waitForTimeout(13500); await keep('05-ritual');
-  await p.waitForTimeout(20000);
+  await p.evaluate(() => document.querySelector('main').scrollTo(0, 230)); await keep('04-bazi');
+  await p.click('#use');
+  await p.waitForSelector('#word', { timeout: 40000 }); await keep('02-hunt', 9000);
+  await p.evaluate(() => { window.__release = true; });
+  await p.waitForSelector('#altar', { timeout: 40000 }); await keep('03-ritual', 13500);
+  await p.evaluate(() => { Math.random = () => 0.01; });   // 這一次鎮煞成功
+  await p.waitForSelector('#share', { timeout: 60000 }); await keep('05-success', 1500);
   await p.click('.tabs [data-tab=calendar]'); await keep('06-calendar');
   await ctx.close();
 

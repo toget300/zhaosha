@@ -25,7 +25,7 @@ await p.addInitScript(() => {
     }
     if (method === 'startTracking') {
       const s = window.DEMO_ROOM.start; let k = 0; clearInterval(timer);
-      timer = setInterval(() => { const h = JSON.parse(localStorage.getItem('zhaosha.v2')).rooms[0].hot; k = Math.min(1, k + 0.02); pose(s.x + (h.x - s.x) * k, s.z + (h.z - s.z) * k, s.yaw); }, 70);
+      timer = setInterval(() => { const h = JSON.parse(localStorage.getItem('zhaosha.v2')).rooms[0].hot; if (!h) return; k = Math.min(1, k + 0.02); pose(s.x + (h.x - s.x) * k, s.z + (h.z - s.z) * k, s.yaw); }, 70);
       return reply(id, true, { hasMap: true });
     }
     if (method === 'stopTracking') clearInterval(timer);

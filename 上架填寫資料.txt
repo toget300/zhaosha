@@ -3,13 +3,13 @@
 【Bundle ID】tw.zhaosha.app　【SKU】zhaosha
 
 【宣傳文字】
-繞房間走一圈，3D 雷達畫出你家的立體投影，標出陰氣最重的煞點。輸入生辰算出命重，再跟著聲音一步步逼近，頌缽聲中靜止 30 秒鎮煞。
+在自己家裡玩的民俗遊戲：拿手機環視房間，3D 雷達重現你家的立體投影，標出陰氣最重的煞點。輸入生辰算出命重，再跟著聲音一步步逼近，頌缽聲中靜止 30 秒鎮煞。
 
 【描述】
 拿起手機，在自己家裡玩一場有儀式感的民俗尋寶遊戲。
 
 ● 3D 雷達掃描
-站在房門口，沿著牆邊走一圈。找煞用手機的步伐與方位描出房間的立體投影，牆面浮現點雲，最後標出陰氣最重的煞點與八卦方位。
+站在房間裡慢慢轉身，用相機掃過地板、牆面和家具，找煞就把你的房間連同顏色立體重現，再標出陰氣最重的煞點與八卦方位。有光達的 iPhone（Pro 系列）掃出完整立體房間，其他 iPhone 掃成彩色點雲。
 
 ● 八字稱骨，選出除靈者
 輸入生辰，換算農曆、四柱八字與袁天罡稱骨的命重。命重三兩八錢以上才壓得住陰氣；太輕，就換家中命格較重的人主法。
@@ -24,10 +24,10 @@
 依農曆朔望、月晦、亥子日與鬼月推算，每週挑陰氣最重的 2～3 個晚上，在戌時或亥時提醒你巡房。
 
 ● 方案
-免費版可綁定一間房間（有廣告）。守宅方案每月 NT$90：兩間房間、無廣告。多房方案每月 NT$120：三間以上不限間數、無廣告。
+免費版：一間房間、每月 3 場除靈，有廣告。無限方案每月 NT$60：房間不限、除靈次數不限、完全沒有廣告。
 
-不用註冊，生辰與房間資料只存在你的手機。
-找煞是民俗儀式遊戲：雷達、磁場、煞氣值都是遊戲裡的法器設定，由手機步伐、隨機數與農曆推算產生，不是真實的物理量測，也不具宗教或醫療效力。
+不用註冊。生辰與房間掃描只存在你的手機，相機影像不錄影、不上傳。
+找煞是民俗儀式遊戲：雷達、磁場、煞氣值都是遊戲裡的法器設定，由隨機數與農曆推算產生，不是真實的物理量測，也不具宗教或醫療效力。
 
 訂閱每月自動續訂，可隨時在 iPhone 設定取消。使用條款（EULA）：https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 
@@ -38,8 +38,7 @@
 【年齡分級】問卷「恐怖／驚悚主題」選「不常／輕微」，其餘選「無」→ 預計 9+
 【價格】免費（App 內購買：自動續訂訂閱）
 【App 內購買項目】訂閱群組「找煞方案」
-- tw.zhaosha.app.guard　守宅方案　每月 NT$90　（兩間房間、無廣告）
-- tw.zhaosha.app.multi　多房方案　每月 NT$120　（三間以上不限、無廣告）　等級高於守宅
+- tw.zhaosha.app.full　無限方案　每月 NT$60　（房間不限、除靈次數不限、無廣告）
 【網址】
 隱私權政策：https://toget300.github.io/zhaosha-docs/privacy.html
 支援：https://toget300.github.io/zhaosha-docs/
@@ -49,33 +48,36 @@
 【App 隱私權】（免費版有 AdMob 非個人化廣告，不問 ATT）
 有收集資料：
 - 識別碼 › 裝置 ID：第三方廣告；不連結身分；不用於追蹤
+- 位置 › 粗略位置（Google 由 IP 推估）：第三方廣告；不連結身分；不用於追蹤
+- 使用資料 › 產品互動：第三方廣告；不連結身分；不用於追蹤
 - 使用資料 › 廣告資料：第三方廣告；不連結身分；不用於追蹤
 - 診斷 › 當機資料、效能資料：第三方廣告（AdMob SDK）；不連結身分；不用於追蹤
 - 購買項目 › 購買記錄：App 功能（向 App Store 確認方案）；不連結身分；不用於追蹤
-（生辰、房間資料只存在手機，不傳出，不算「收集」）
+（生辰、房間掃描、相機影像只在手機上，不傳出，不算「收集」）
 
 【銷售範圍】除中國大陸以外全部
 
 【審核備註】（英文）
-Hello, this is Zhaosha (找煞) 1.0.0. No login is needed. A device recording is attached.
+Hello, this is Zhaosha (找煞) 1.0.0. No login is needed. Please test on a real iPhone in a lit room: the app uses the camera (ARKit).
 
 THE IDEA
-An entertainment app built around Taiwanese folk ritual: walk around a room, find the spot with the "heaviest yin energy", then perform a 30-second still-standing ritual there. It is clearly labelled as entertainment (About screen, privacy page, description); the "radar", "magnetic field" and readings are in-game props of a fictional ritual instrument: the outline comes from step counting and the spot and readings are random, as the About screen states.
+An entertainment app built around Taiwanese folk ritual: scan your own room in 3D, follow the sound to the spot with the "heaviest yin energy", then perform a 30-second still-standing ritual there. It does not detect anything. The spot and the readings are random, and the "radar", "magnetic field" and readings are props of a fictional ritual instrument. This is stated on the About screen (shown at first launch), in the privacy policy and in the description.
 
-TRY IT IN 60 SECONDS
-1. Tap "＋ 新增房間" (Add room), enter any name, tap 設立.
-2. Tap 開始雷達掃描 → 開始掃描. Hold the phone flat and walk slowly along the walls for about 30 seconds (no permission prompt appears; motion data is read on-device only). A 3D outline of the walked area builds up. Tap 完成掃描 (Finish). The game then places the "spot" at random along the walked path.
-3. Tap 下一步: enter a name and a birth date/time, tap 推算命重. The app computes the lunar date, the Four Pillars and a traditional "bone weight". If it is heavy enough, tap the red button to continue (otherwise try another birth date, e.g. 1985-03-15, 未時).
-4. Go back to the doorway, tap 我已站定・開始尋靈. The location is hidden; follow the sound (louder and faster as you get closer). Within about 1.2 m the phone vibrates and a singing-bowl sound plays. Step counting is approximate, so after 90 seconds an arrow on the radar briefly points toward the spot (repeats every 60 s).
-5. Hold still for 30 seconds. The result is random (the third attempt always succeeds, as the fail screen says): success shows a 淨 seal; failure shows the new direction of the spot to chase.
+TRY IT (about 3 minutes)
+1. Close the About screen, tap "＋ 新增房間" (Add room), enter any name, tap 設立, then 開始雷達掃描.
+2. Tap 開始 3D 雷達掃描 and allow the camera. Hold the phone upright and turn slowly so the camera sees the floor, walls and furniture. Tap 完成掃描 (Finish). On iPhones with LiDAR the result is a coloured 3D model of the room; on other iPhones it is a coloured point cloud. The game then places the "spot" at random on the free floor area.
+3. Tap 下一步, enter a name and a birth date/time, tap 推算命重. The app computes the lunar date, the Four Pillars and a traditional "bone weight". If it is too light, try 1985-03-15, 未時. Then tap the red button.
+4. Look around so the phone recognises the scanned room. If it does not, stand where the scan started, face the same way and tap 我已站定.
+5. Walk with the phone and follow the sound: it gets louder and faster as you get closer. Within about 0.8 m the phone vibrates and a singing-bowl sound plays. After 90 seconds a compass pointer briefly shows the direction (it repeats every 60 s).
+6. Hold still for 30 seconds. The result is random: success shows a seal; failure moves the spot and shows its new direction. After two failures the next attempt always succeeds, as the failure screen says.
 
 NOT OBVIOUS FROM THE SCREEN
-- On a device that provides no motion data for 1.5 seconds, on-screen arrow buttons appear with a note saying so, to move manually. On iPhone they normally never appear.
-- 陰氣曆 (calendar tab) lists 2–3 evenings per week computed from the lunar calendar; the switch schedules local notifications on the device.
+- 陰氣曆 (calendar tab) lists 2-3 evenings per week computed from the lunar calendar. Its switch turns local reminders on or off. iOS asks for notification permission once, right after the first scan finishes; the app works the same if you decline.
 
 SUBSCRIPTIONS AND ADS
-- Free: one room, with Google AdMob banner and an interstitial after a ritual (non-personalised ads, no ATT prompt).
-- 守宅方案 tw.zhaosha.app.guard NT$90/month: two rooms, no ads. 多房方案 tw.zhaosha.app.multi NT$120/month: unlimited rooms, no ads. Restore Purchases and Manage are on the 方案 tab, with links to the Apple EULA and privacy policy.
+- Free: one room and 3 rituals per calendar month, with a Google AdMob banner and an interstitial after a ritual (non-personalised ads, no ATT prompt).
+- A ritual is counted once when the sound search starts. Retrying after a failure, resuming later or rescanning does not use another one. When all 3 are used, the red button opens the 方案 tab; the scan and the calendar still work.
+- One subscription, 無限方案 tw.zhaosha.app.full, NT$60/month: unlimited rooms, unlimited rituals, no ads. Restore Purchases (恢復購買) and Manage (管理訂閱) are on the 方案 tab, with links to the Apple EULA and the privacy policy.
 
-DATA
-Names, birth data, rooms and scan paths are stored only on the device. The app has no server. Network: App Store (subscriptions) and Google AdMob (free tier only).
+CAMERA AND DATA
+Camera and LiDAR data are processed on the device only, to build the 3D room and track the phone's position. No photos or video are saved or uploaded, and there is no face recognition. Names, birth data, room scans and AR maps are stored only on the device. The app has no server. Network: App Store (subscriptions) and Google AdMob (free tier only).
