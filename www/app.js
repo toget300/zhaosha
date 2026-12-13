@@ -25,7 +25,7 @@ function load() {
       const okRoom = r.scanned && Array.isArray(r.free) && r.free.length && r.start && Number.isFinite(r.start.x);
       if (!okRoom) { r.scanned = false; r.hot = null; if (r.status !== 'clean') r.status = 'new'; }
       if (r.hot && !(Number.isFinite(r.hot.x) && Number.isFinite(r.hot.z))) { r.hot = null; r.status = 'new'; }
-      if (r.hot && !r.hotGua) { r.hotGua = '坎'; r.hotDir = '北'; }
+      if (r.hot && typeof r.hotDir !== 'string') setHot(r, r.hot);
     });
     const people = Array.isArray(s.people) ? s.people.filter(x => x && typeof x === 'object' && Number.isFinite(x.qian) && x.id) : [];
     const quota = s.quota && typeof s.quota.m === 'string' && Number.isInteger(s.quota.n) && s.quota.n >= 0 ? { m: s.quota.m, n: s.quota.n } : null;
@@ -53,11 +53,16 @@ const outOfHunts = () => `本月 ${PLANS.free.hunts} 場免費除靈已用完，
 const leftText = () => huntsLeft() ? `本月還可除靈 ${huntsLeft()} 場` : '本月免費除靈已用完';
 
 // 八卦方位：從 from 看 to 的方向，以掃描起點的朝向＋當時指北換算
+// 掃描時沒讀到指南針就不報八卦位，只說在 from 面向的前後左右（第一格為空字串）
+const SIDES = ['前', '右前', '右', '右後', '後', '左後', '左', '左前'];
 function guaOf(r, from, to) {
-  const a = Math.atan2(to.x - from.x, to.z - from.z), rel = ((r.start && r.start.yaw) ?? Math.PI) - a;
-  const deg = ((((r.north ?? 0) + rel * 180 / Math.PI) % 360) + 360) % 360;
-  return BAGUA[Math.round(deg / 45) % 8];
+  const a = Math.atan2(to.x - from.x, to.z - from.z), blind = !Number.isFinite(r.north);
+  const yaw = (blind ? from.yaw : r.start && r.start.yaw) ?? Math.PI;
+  const deg = ((((blind ? 0 : r.north) + (yaw - a) * 180 / Math.PI) % 360) + 360) % 360, i = Math.round(deg / 45) % 8;
+  return blind ? ['', SIDES[i]] : BAGUA[i];
 }
+const hotSide = r => r.hotGua ? `${r.hotDir}方` : `起點的${r.hotDir}方`;
+const hotText = r => r.hotGua ? `${r.hotGua}位・${r.hotDir}方` : hotSide(r);
 
 S = load();
 let cleanup = [];
@@ -102,7 +107,7 @@ function Rooms() {
   S.rooms.forEach((r, i) => {
     const locked = i >= plan().rooms;
     const st = r.status === 'clean' ? ['ok', '淨', `已淨化 ${r.cleanAt ? fmtDate(new Date(r.cleanAt)) : ''}`]
-      : r.hot ? ['bad', '煞', `陰氣聚於${r.hotDir}方，待除靈`] : ['', '？', '尚未掃描'];
+      : r.hot ? ['bad', '煞', `陰氣聚於${hotSide(r)}，待除靈`] : ['', '？', '尚未掃描'];
     const el = document.createElement('div');
     el.className = 'card room';
     el.innerHTML = `<div class="rune ${st[0]}">${st[1]}</div><div class="meta"><b>${esc(r.name)}</b><div class="dim">${st[2]}</div></div>${locked ? '<span class="lock">需訂閱</span>' : '<span style="color:var(--gold)">›</span>'}`;
@@ -128,7 +133,7 @@ function Room(id) {
   const p = person();
   html(`
     <h2>${esc(r.name)}</h2>
-    ${r.scanned ? `<div class="view3d" id="v3"><div class="tag">${r.hot ? `陰氣聚於 ${r.hotGua}位・${r.hotDir}方` : '此室已淨'}</div><div class="tag2">拖曳可旋轉</div></div>`
+    ${r.scanned ? `<div class="view3d" id="v3"><div class="tag">${r.hot ? `陰氣聚於 ${hotText(r)}` : '此室已淨'}</div><div class="tag2">拖曳可旋轉</div></div>`
       : '<div class="radar-wrap"><canvas class="radar" id="cv"></canvas><div class="radar-label">尚未掃描</div></div>'}
     <div id="act"></div>
     <button class="btn ghost" id="back">‹ 返回房間列表</button>
@@ -274,10 +279,11 @@ function ScanIntro(id) {
     Sound.init();
     step('準備感測器…');
     await within(Motion.enable(), 3000);
-    const north = Motion.compass;
     const rs = RS();
-    if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請關掉 App 再打開一次'); return go(DemoScan, id); }
+    if (!rs) { if (Billing.native) return toast('掃描功能沒有啟動，請關掉 App 再打開一次'); return window.WEB_TRIAL ? go(WEB_TRIAL.scan, id) : null; }
     $('#go').disabled = true;
+    const north = await Motion.waitCompass(1500);   // 指南針要等第一筆讀數，沒有就是 null
+    if (!$('#go')) return;
     step('正在開啟相機…');
     // 相機畫面 5 秒內沒出來：問原生端卡在哪一步，顯示出來並讓按鈕可以再按
     const watch = setTimeout(async () => {
@@ -303,42 +309,11 @@ function ScanIntro(id) {
   };
 }
 
-// 網頁試用：示範房間逐步顯現（iPhone App 一律用相機掃真正的房間）
-function DemoScan(id) {
-  setTab('rooms');
-  const r = S.rooms.find(x => x.id === id), demo = window.DEMO_ROOM;
-  if (!demo) return go(Room, id);
-  html(`
-    <div class="step-dots"><i class="on"></i><i></i><i></i></div>
-    <div class="view3d" id="v3"><div class="scanline"></div><div class="tag">三維雷達掃描中</div><div class="tag2" id="lbl"></div></div>
-    <div class="meter"><i id="bar"></i></div>
-    <p class="hint" id="hint">網頁試用：顯示一間示範臥室。iPhone 會用相機掃你真正的房間。</p>
-    <button class="btn" id="done" disabled>完成掃描</button>
-  `);
-  const v = RoomView($('#v3')); cleanup.push(v.stop);
-  v.setMesh(MeshGeo.prepare(demo.mesh(), demo.start), { reveal: 7000 }); v.setMe(demo.start);
-  const t0 = Date.now();
-  const tick = setInterval(() => {
-    const k = Math.min(1, (Date.now() - t0) / 7500);
-    $('#bar').style.width = k * 100 + '%';
-    $('#lbl').textContent = `光達網格 ${Math.round(k * 74)}K 面`;
-    if (Math.random() < 0.3) Sound.woodfish();
-    if (k >= 1) { $('#done').disabled = false; $('#hint').textContent = '煞氣讀數已足夠，可以完成掃描'; clearInterval(tick); }
-  }, 500);
-  cleanup.push(() => clearInterval(tick));
-  $('#done').onclick = async () => {
-    $('#done').disabled = true;
-    await buildRoom(r, { kind: 'demo', start: demo.start }, null); save();
-    Sound.bowl(174, 0.4); buzz([200, 100, 200]);
-    go(ScanResult, id);
-  };
-}
-
-// 掃描檔（iPhone：App 資料夾裡的 .mesh；網頁試用：示範房間），整理好的結果放記憶體
+// 掃描檔（App 資料夾裡的 .mesh），整理好的結果放記憶體
 const MeshStore = (() => {
   const cache = new Map();
   async function raw(r) {
-    if (r.demo) return window.DEMO_ROOM.mesh();
+    if (r.demo && window.WEB_TRIAL) return WEB_TRIAL.mesh();
     const rs = RS(); if (!rs) throw new Error('no scanner');
     const { url, exists } = await rs.meshUrl({ id: r.id });
     if (!exists) throw new Error('missing');
@@ -378,8 +353,9 @@ function show3d(r, { hidden = false, reveal = 0 } = {}) {
 }
 function setHot(r, p, from) {
   r.hot = { x: p.x, z: p.z };
-  const [gua, dir] = guaOf(r, from || r.start || { x: 0, z: 0 }, r.hot);
-  r.hotGua = gua; r.hotDir = dir;
+  const start = r.start || { x: 0, z: 0 }, at = from || start;
+  [r.hotGua, r.hotDir] = guaOf(r, Number.isFinite(r.north) ? at : start, r.hot);
+  r.flee = r.hotGua ? r.hotDir : guaOf(r, at, r.hot)[1];   // 沒有指南針時：從當下站的位置、面向看過去
 }
 
 function ScanResult(id) {
@@ -390,13 +366,14 @@ function ScanResult(id) {
     <div class="step-dots"><i class="on"></i><i class="on"></i><i></i></div>
     <h2>掃描完成</h2>
     <div class="view3d" id="v3"><div class="tag">房間立體投影</div><div class="tag2">拖曳可旋轉</div></div>
-    <div class="card paper"><b style="font-size:18px">陰氣最重處：${r.hotGua}位・${r.hotDir}方</b><br>距離起點約 ${dist} 公尺，煞氣值 ${r.reading}。<br>
-    <span style="font-size:13px">記住大概的位置——除靈時煞點會隱去，要靠聲音找。</span></div>
+    <div class="card paper"><b style="font-size:18px">陰氣最重處：${hotText(r)}</b><br>距離起點約 ${dist} 公尺，煞氣值 ${r.reading}。<br>
+    <span style="font-size:13px">記住大概的位置——除靈時煞點會隱去，要靠聲音找。${r.hotGua ? '' : '這次沒有讀到指南針，方向以你開始掃描時的面向為準。'}</span></div>
+    <p class="dim">煞點與煞氣值是隨機產生的遊戲設定，不是真實偵測。</p>
     <button class="btn red" id="next">${person() && person().qian >= MIN_QIAN ? '開始除靈' : '下一步：設定除靈者'}</button>
     <button class="btn ghost" id="later">稍後再除</button>
   `);
   const v = show3d(r, { reveal: r.demo ? 0 : 5000 }); v.setMe(r.start);
-  if (!S.remindAsked) { S.remindAsked = true; save(); setTimeout(() => Notify.sync(S.remind, upcoming(40)), 1500); }
+  if (!S.remindAsked) { S.remindAsked = true; save(); setTimeout(syncRemind, 1500); }
   $('#next').onclick = () => person() && person().qian >= MIN_QIAN ? go(Attune, id) : go(Exorcist, id);
   $('#later').onclick = () => go(Rooms);
 }
@@ -569,11 +546,11 @@ function Hunt(id, moved) {
       arrived = true; buzz([400, 120, 400, 120, 800]); Sound.bowl(174, 0.6);
       v.setHot(r.hot, true);
       $('#hint').textContent = '找到煞點了！站定，準備鎮煞';
-      setTimeout(() => go(Ritual, id), 1500);
+      const t = setTimeout(() => go(Ritual, id), 1500); cleanup.push(() => clearTimeout(t));   // 這 1.5 秒內按中止就不進鎮煞
     }
   };
   cleanup.push(Tracker.on(update)); update();
-  if (!Tracker.native) simPad($('#pad'));
+  if (!Tracker.native) window.WEB_TRIAL?.pad($('#pad'));
   // 羅盤顯靈：找了 90 秒還沒到，地上出現指向煞點的紅色指針 6 秒，之後每 60 秒一次
   const omen = () => {
     if (arrived) return;
@@ -585,23 +562,6 @@ function Hunt(id, moved) {
   $('#quit').onclick = () => go(Room, id);
 }
 HUNT_FLOW.add(Hunt);
-
-// 網頁試用的方向鍵：▲ 前進、▼ 後退、◀▶ 轉身
-function simPad(where) {
-  const d = document.createElement('div');
-  d.innerHTML = `<div class="dpad"><button class="u" data-d="u" aria-label="前進">▲</button><button class="l" data-d="l" aria-label="左轉">↺</button><button class="d" data-d="d" aria-label="後退">▼</button><button class="r" data-d="r" aria-label="右轉">↻</button></div>
-    <div class="sim-note">網頁試用：用方向鍵走動。iPhone 上直接拿著手機在房間裡走。</div>`;
-  where.appendChild(d);
-  let hold;
-  d.querySelectorAll('button').forEach(b => {
-    const start = e => { e.preventDefault(); Tracker.simMove(b.dataset.d); clearInterval(hold); hold = setInterval(() => Tracker.simMove(b.dataset.d), 220); };
-    const end = () => clearInterval(hold);
-    b.addEventListener('pointerdown', start); b.addEventListener('pointerup', end); b.addEventListener('pointerleave', end);
-  });
-  const keys = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' };
-  const kd = e => { if (e.key in keys) { e.preventDefault(); Tracker.simMove(keys[e.key]); } };
-  addEventListener('keydown', kd); cleanup.push(() => { removeEventListener('keydown', kd); clearInterval(hold); });
-}
 
 // ───────── 定點儀式 ─────────
 const CHANTS = ['天清地靈', '敕令在此', '邪祟退散', '陰陽歸位', '此地清明', '萬穢消除'];
@@ -621,12 +581,8 @@ function Ritual(id) {
     <div class="chant" id="chant">凝神靜氣</div>
     <div id="pad"></div>
   `);
-  if (!Tracker.native) {
-    const n = document.createElement('p'); n.className = 'sim-note';
-    n.textContent = '網頁試用：不按方向鍵就算靜止；按了就算晃動'; $('#pad').appendChild(n); simPad($('#pad'));
-  } else {
-    const n = document.createElement('p'); n.className = 'sim-note'; n.textContent = '手機拿穩、站著別動'; $('#pad').appendChild(n);
-  }
+  $('#pad').innerHTML = '<p class="sim-note">手機拿穩、站著別動</p>';
+  if (!Tracker.native) window.WEB_TRIAL?.pad($('#pad'), true);
   let held = 0, lastBowl = -1, ci = 0, lastStillWarn = 0;
   Sound.bowl(196, 0.5);
   const tick = setInterval(() => {
@@ -674,17 +630,17 @@ function resultAd() { let here = true; cleanup.push(() => { here = false; }); Ad
 function Fail(id) {
   setTab('rooms');
   const r = S.rooms.find(x => x.id === id);
-  const [gua, dir] = [r.hotGua, r.hotDir];
+  const to = r.hotGua ? hotText(r) : `你的${r.flee}方`;
   html(`
     <div style="overflow:hidden"><div class="flee">👻</div></div>
     <h2>邪氣遁走</h2>
-    <div class="card paper"><b style="font-size:18px">磁場移位：煞點往${gua}位・${dir}方去了</b>
+    <div class="card paper"><b style="font-size:18px">磁場移位：煞點往${to}去了</b>
     <p>此煞道行不淺，鎮壓之際脫逃。趁氣息未散，追上去再鎮一次。</p>
     <p style="font-size:13px">已交手 ${r.fails} 次。連敗兩次之後，下一次必定鎮住。</p></div>
     <button class="btn red" id="again">追蹤・重新尋靈</button>
     <button class="btn ghost" id="stop">今日到此</button>
   `);
-  $('#again').onclick = () => { Sound.init(); go(Hunt, id, `煞氣往${dir}方逃了，跟著聲音追`); };
+  $('#again').onclick = () => { Sound.init(); go(Hunt, id, `煞氣往${r.hotGua ? r.hotDir + '方' : to}逃了，跟著聲音追`); };
   $('#stop').onclick = () => go(Room, id);
   resultAd();
 }
@@ -745,6 +701,7 @@ function Calendar(offset = 0) {
     </div>
     <div class="card toggle" style="margin-top:14px"><div><b>除靈提醒</b><div class="dim">陰日當晚準時通知（本月 ${rem.length} 次）</div></div>
       <button class="sw ${S.remind ? 'on' : ''}" id="sw" aria-label="提醒開關"></button></div>
+    <p class="hint" id="remMsg"></p>
     <h2>本月除靈時辰</h2>
     <div class="rem-list">${rem.map(d => `<div class="card"><div class="dd">${d.date.getDate()}</div>
       <div><b>週${WEEK[d.date.getDay()]}・${d.hour.name}（${d.hour.at}:00–${d.hour.at + 2}:00）</b>
@@ -752,7 +709,16 @@ function Calendar(offset = 0) {
   `);
   $('#prev').onclick = () => go(Calendar, offset - 1);
   $('#nextm').onclick = () => go(Calendar, offset + 1);
-  $('#sw').onclick = () => { S.remind = !S.remind; S.remindAsked = true; save(); $('#sw').classList.toggle('on', S.remind); Notify.sync(S.remind, upcoming(40)); };
+  $('#sw').onclick = () => { S.remind = !S.remind; S.remindAsked = true; save(); $('#sw').classList.toggle('on', S.remind); $('#remMsg').textContent = ''; syncRemind(); };
+}
+// 排提醒；通知被拒或排不進去時把開關關回來並說明，不讓畫面顯示「開」卻不會響
+async function syncRemind() {
+  const r = await Notify.sync(S.remind, upcoming(40));
+  if (!S.remind || (r !== 'denied' && r !== 'error')) return;
+  S.remind = false; save();
+  const sw = $('#sw'), m = $('#remMsg');
+  if (sw) sw.classList.remove('on');
+  if (m) m.textContent = r === 'denied' ? '通知沒有開啟。請到 iPhone「設定 › 找煞 › 通知」打開，再回來開啟提醒' : '提醒沒有設定成功，請再開一次';
 }
 
 // ───────── 方案 ─────────
@@ -763,6 +729,8 @@ function Plans(reason) {
   const cur = Billing.plan();
   // 價格只顯示 App Store 回傳的當地價格
   const price = k => Billing.price(k) ? Billing.price(k) + '／月' : '每月訂閱';
+  // 還沒拿到價格就不能按訂閱；載入失敗時給重新載入
+  const noPrice = k => Billing.native && !Billing.price(k);
   html(`
     ${typeof reason === 'string' ? `<div class="card" style="border-color:var(--cinnabar)">${reason}</div>` : ''}
     <h2>方案</h2>
@@ -773,7 +741,7 @@ function Plans(reason) {
         <b style="font-size:18px">${p.name}</b> <span class="price">${k === 'free' ? 'NT$0' : price(k)}</span>
         <ul>${k === 'free' ? `<li>一間房間（綁定這支手機）</li><li>每月 ${p.hunts} 場除靈${cur === 'free' ? `（${leftText()}）` : ''}</li><li>陰氣曆與陰日提醒</li><li>有廣告</li>`
           : '<li>房間不限間數</li><li>除靈不限次數</li><li>完全沒有廣告</li><li>陰氣曆與陰日提醒</li>'}</ul>
-        ${cur !== k && k !== 'free' ? `<button class="btn" data-k="${k}">訂閱${p.name}</button>` : ''}
+        ${cur !== k && k !== 'free' ? `<button class="btn" data-k="${k}" ${noPrice(k) ? 'disabled' : ''}>${!noPrice(k) ? '訂閱' + p.name : Billing.loading ? '價格載入中…' : '暫時無法訂閱'}</button>${noPrice(k) && !Billing.loading ? '<p class="hint">現在連不上 App Store，拿不到價格</p><button class="btn ghost" id="reload">重新載入</button>' : ''}` : ''}
       </div>`).join('')}
     <p class="hint" id="msg"></p>
     <div class="row"><button class="btn ghost" id="restore">恢復購買</button><button class="btn ghost" id="manage">管理訂閱</button></div>
@@ -788,6 +756,10 @@ function Plans(reason) {
     if (r.ok) { buzz(80); Sound.bowl(220, 0.35); go(Plans); }
     else msg(r.cancel ? '' : r.pending ? '付款處理中，完成後會自動開通' : r.error);
   });
+  if ($('#reload')) $('#reload').onclick = async () => {
+    const b = $('#reload'); b.disabled = true; b.textContent = '連線中…';
+    await Billing.reload(); if (b.isConnected) go(Plans, reason);
+  };
   $('#restore').onclick = async () => { msg('恢復中…'); const r = await Billing.restore(); if (!r.ok) return msg(r.error); if (Billing.plan() === 'free') return msg('沒有可恢復的訂閱'); go(Plans); };
   $('#manage').onclick = () => Billing.manage();
 }
@@ -811,4 +783,4 @@ statusBar();
 Ads.listen();
 Billing.init(() => { Ads.sync(); if (document.querySelector('.tabs [data-tab=plans].on')) go(Plans); else if (document.querySelector('.tabs [data-tab=rooms].on') && view.querySelector('#roomList')) go(Rooms); });
 Ads.sync();
-if (S.remindAsked) Notify.sync(S.remind, upcoming(40));
+if (S.remindAsked) syncRemind();

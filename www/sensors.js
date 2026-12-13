@@ -2,7 +2,7 @@
 // 沒有感測器（電腦）時改用畫面上的方向鍵模擬走動
 const Motion = (() => {
   const STEP = 0.65;
-  let pos = { x: 0, y: 0 }, heading = 0, headingOffset = 0, live = false, sim = true;
+  let pos = { x: 0, y: 0 }, heading = 0, headingOffset = 0, live = false, sim = true, compass = null;
   let lastStep = 0, lp = 9.8, above = false, accelBuf = [], lastSimMove = 0;
   const listeners = new Set();
   const emit = () => listeners.forEach(f => f());
@@ -16,8 +16,9 @@ const Motion = (() => {
     } catch { return false; }
     if (live) return true;
     window.addEventListener('deviceorientation', e => {
-      const h = e.webkitCompassHeading ?? (e.alpha != null ? 360 - e.alpha : null);
-      if (h != null) { heading = h; sim = false; }
+      // 只信真正的指南針讀數：alpha 的零點不是北方，accuracy 為負代表還沒校正好
+      if (!Number.isFinite(e.webkitCompassHeading) || e.webkitCompassAccuracy < 0) return;
+      heading = compass = e.webkitCompassHeading; sim = false;
     });
     window.addEventListener('devicemotion', e => {
       const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
@@ -31,6 +32,12 @@ const Motion = (() => {
     });
     live = true;
     return true;
+  }
+  // 開啟感測器後要過一下才有第一筆指南針讀數：最多等 ms 毫秒，沒有就回 null
+  async function waitCompass(ms) {
+    const end = performance.now() + ms;
+    while (compass == null && live && performance.now() < end) await new Promise(r => setTimeout(r, 50));
+    return compass;
   }
   function step(dir) {
     const rad = ((dir ?? (heading - headingOffset)) * Math.PI) / 180;
@@ -51,11 +58,11 @@ const Motion = (() => {
   // 站在房門口、面向房內時歸零：之後「前方」就是房內
   function reset() { pos = { x: 0, y: 0 }; headingOffset = heading; emit(); }
   return {
-    enable, reset, simMove, isStill,
+    enable, reset, simMove, isStill, waitCompass,
     get pos() { return pos; }, get sim() { return sim; },
     get heading() { return heading - headingOffset; },
     get doorHeading() { return headingOffset; },
-    get compass() { return sim ? null : heading; },
+    get compass() { return compass; },
     on(f) { listeners.add(f); return () => listeners.delete(f); },
   };
 })();

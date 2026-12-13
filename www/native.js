@@ -43,7 +43,7 @@ const Billing = (() => {
   const IDS = { full: 'tw.zhaosha.app.full' };
   const ORDER = ['full'];
   const prices = {};
-  let ready = false, onChange = () => {};
+  let ready = false, loading = false, onChange = () => {};
   const NP = () => plug('NativePurchases');
   const keyOf = id => ORDER.find(k => IDS[k] === id);
   function plan() {
@@ -75,17 +75,25 @@ const Billing = (() => {
     if (changed) onChange = changed;
     const np = NP(); if (!np) return;
     try { await np.configure({ autoFinishTransactions: false }); } catch {}
-    try { if (!(await np.isBillingSupported()).isBillingSupported) return; } catch { return; }
-    ready = true;
     try { await np.addListener('transactionUpdated', async tx => { await finish(tx); await refresh().catch(() => {}); }); } catch {}
-    try {
-      const { products = [] } = await np.getProducts({ productIdentifiers: ORDER.map(k => IDS[k]), productType: 'subs' });
-      products.forEach(p => { const k = keyOf(p.identifier); if (k && p.priceString) prices[k] = p.priceString; });
-    } catch {}
-    await refresh().catch(() => {});
+    await reload();
     onChange();
     // 回到前景再確認一次：續訂後更新到期日，退訂後恢復免費版
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
+  }
+  // 連 App Store 拿價格與目前訂閱；失敗可以再呼叫一次
+  async function reload() {
+    const np = NP(); if (!np) return;
+    loading = true;
+    try {
+      ready = !!(await np.isBillingSupported()).isBillingSupported;
+      if (ready) {
+        const { products = [] } = await np.getProducts({ productIdentifiers: ORDER.map(k => IDS[k]), productType: 'subs' });
+        products.forEach(p => { const k = keyOf(p.identifier); if (k && p.priceString) prices[k] = p.priceString; });
+      }
+    } catch {}
+    loading = false;
+    if (ready) await refresh().catch(() => {});
   }
   async function buy(k) {
     if (!NATIVE) return { error: '請在 iPhone 的「找煞」App 裡訂閱' };
@@ -99,7 +107,7 @@ const Billing = (() => {
       const c = String(e?.code || e?.message || e);
       if (/cancel/i.test(c)) return { cancel: true };
       if (/pending/i.test(c)) return { pending: true };
-      return { error: '購買沒有完成，沒有扣款。請稍後再試' };
+      return { error: '購買沒有完成，請稍後再試' };
     }
   }
   async function restore() {
@@ -112,7 +120,7 @@ const Billing = (() => {
     try { if (NP()) return await NP().manageSubscriptions(); } catch {}
     window.open('https://apps.apple.com/account/subscriptions', '_blank');
   }
-  return { plan, init, buy, restore, manage, price: k => prices[k], native: NATIVE };
+  return { plan, init, reload, buy, restore, manage, get loading() { return loading; }, price: k => prices[k], native: NATIVE };
 })();
 
 // ───────── 廣告（只有免費版；訂閱後全部移除）─────────
@@ -176,17 +184,22 @@ const Notify = (() => {
     } catch { return false; }
   }
   // 排未來的提醒（iOS 最多 64 則，排 40 則約四個月）
-  async function sync(on, list) {
+  // 回傳 'ok'／'off'／'denied'（通知沒開）／'error'；連按開關時照順序一個一個做
+  let queue = Promise.resolve();
+  const sync = (on, list) => (queue = queue.then(() => run(on, list)));
+  async function run(on, list) {
     const ln = LN(); if (!ln) return;
     try {
       const { notifications = [] } = await ln.getPending();
       if (notifications.length) await ln.cancel({ notifications: notifications.map(n => ({ id: n.id })) });
-      if (!on || !(await permit())) return;
+      if (!on) return 'off';
+      if (!(await permit())) return 'denied';
       await ln.schedule({ notifications: list.slice(0, 40).map((d, i) => {
         const at = new Date(d.date); at.setHours(d.hour.at, 0, 0, 0);
         return { id: 1000 + i, title: `今晚${d.hour.name}陰氣最重`, body: `${d.why.join('・')}。帶著手機巡房，找出煞點。`, schedule: { at } };
       }) });
-    } catch {}
+      return 'ok';
+    } catch { return 'error'; }
   }
   return { sync, permit };
 })();

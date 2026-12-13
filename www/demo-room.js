@@ -97,3 +97,53 @@ window.DEMO_ROOM = (() => {
     start: { x: 1.2, y: 1.4, z: -0.5, yaw: Math.PI },
   };
 })();
+
+// 網頁試用：示範房間逐步顯現（iPhone App 一律用相機掃真正的房間）
+function DemoScan(id) {
+  setTab('rooms');
+  const r = S.rooms.find(x => x.id === id), demo = window.DEMO_ROOM;
+  html(`
+    <div class="step-dots"><i class="on"></i><i></i><i></i></div>
+    <div class="view3d" id="v3"><div class="scanline"></div><div class="tag">三維雷達掃描中</div><div class="tag2" id="lbl"></div></div>
+    <div class="meter"><i id="bar"></i></div>
+    <p class="hint" id="hint">網頁試用：顯示一間示範臥室。iPhone 會用相機掃你真正的房間。</p>
+    <button class="btn" id="done" disabled>完成掃描</button>
+  `);
+  const v = RoomView($('#v3')); cleanup.push(v.stop);
+  v.setMesh(MeshGeo.prepare(demo.mesh(), demo.start), { reveal: 7000 }); v.setMe(demo.start);
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const k = Math.min(1, (Date.now() - t0) / 7500);
+    $('#bar').style.width = k * 100 + '%';
+    $('#lbl').textContent = `光達網格 ${Math.round(k * 74)}K 面`;
+    if (Math.random() < 0.3) Sound.woodfish();
+    if (k >= 1) { $('#done').disabled = false; $('#hint').textContent = '煞氣讀數已足夠，可以完成掃描'; clearInterval(tick); }
+  }, 500);
+  cleanup.push(() => clearInterval(tick));
+  $('#done').onclick = async () => {
+    $('#done').disabled = true;
+    await buildRoom(r, { kind: 'demo', start: demo.start }, 0); save();
+    Sound.bowl(174, 0.4); buzz([200, 100, 200]);
+    go(ScanResult, id);
+  };
+}
+
+// 網頁試用的方向鍵：▲ 前進、▼ 後退、◀▶ 轉身
+function simPad(where, still) {
+  if (still) { const n = document.createElement('p'); n.className = 'sim-note'; n.textContent = '網頁試用：不按方向鍵就算靜止；按了就算晃動'; where.replaceChildren(n); }
+  const d = document.createElement('div');
+  d.innerHTML = `<div class="dpad"><button class="u" data-d="u" aria-label="前進">▲</button><button class="l" data-d="l" aria-label="左轉">↺</button><button class="d" data-d="d" aria-label="後退">▼</button><button class="r" data-d="r" aria-label="右轉">↻</button></div>
+    <div class="sim-note">網頁試用：用方向鍵走動。iPhone 上直接拿著手機在房間裡走。</div>`;
+  where.appendChild(d);
+  let hold;
+  d.querySelectorAll('button').forEach(b => {
+    const start = e => { e.preventDefault(); Tracker.simMove(b.dataset.d); clearInterval(hold); hold = setInterval(() => Tracker.simMove(b.dataset.d), 220); };
+    const end = () => clearInterval(hold);
+    b.addEventListener('pointerdown', start); b.addEventListener('pointerup', end); b.addEventListener('pointerleave', end);
+  });
+  const keys = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' };
+  const kd = e => { if (e.key in keys) { e.preventDefault(); Tracker.simMove(keys[e.key]); } };
+  addEventListener('keydown', kd); cleanup.push(() => { removeEventListener('keydown', kd); clearInterval(hold); });
+}
+
+window.WEB_TRIAL = { scan: DemoScan, pad: simPad, mesh: () => DEMO_ROOM.mesh() };

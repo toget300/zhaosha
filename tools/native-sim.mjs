@@ -8,6 +8,7 @@ const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.addInitScript(() => {
   const calls = window.__calls = [];
   window.Capacitor = { isNativePlatform: () => true, Plugins: {}, convertFileSrc: u => u, getPlatform: () => 'ios' };
+  setInterval(() => { const e = new Event('deviceorientation'); e.webkitCompassHeading = 20; e.webkitCompassAccuracy = 10; window.dispatchEvent(e); }, 200);
   const reply = (id, ok, d) => window.__zsRoomScan('reply', ok ? { id, ok, data: d } : { id, ok, message: d, code: '' });
   const pose = (x, z, yaw) => window.__zsRoomScan('event', { name: 'pose', data: { x, y: 1.4, z, yaw, state: 'normal', relocalized: true } });
   let scanning = false, timer;

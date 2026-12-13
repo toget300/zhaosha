@@ -163,6 +163,9 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin, ARSessionDelegate {
         emit("trackError", ["denied": denied])
     }
 
+    // 來電、切到別的 App 回來後：嘗試接回原本的座標，煞點位置才不會跑掉
+    public func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
     public func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let now = frame.timestamp
         if now - lastEmit < 0.066 { return }
@@ -326,11 +329,22 @@ final class RoomScanViewController: UIViewController, ARSCNViewDelegate, ARSessi
         DispatchQueue.main.async { self.finish(["error": msg]) }
     }
 
+    // 來電、切到別的 App 回來後：接著原本的掃描，不要從新的原點開始
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
     // ── 掃描中：收集畫面 ──
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         guard !finishing else { return }
         if frames == 0 { CrashLog.crumb = "收到第一張相機畫面" }
         frames += 1
+        if case .limited(let reason) = frame.camera.trackingState {
+            switch reason {
+            case .relocalizing: tip.text = "相機剛才中斷了，請把鏡頭對回剛才掃過的地方。"
+            case .insufficientFeatures: tip.text = "太暗或牆面太素，看不清楚。開燈，或對著有家具的地方。"
+            case .excessiveMotion: tip.text = "移動太快了，慢一點。"
+            default: break
+            }
+        }
         guard case .normal = frame.camera.trackingState else { return }
         if startPose == nil { startPose = RoomScanPlugin.pose(frame.camera.transform, state: "normal", relocalized: true) }
         if lidar {

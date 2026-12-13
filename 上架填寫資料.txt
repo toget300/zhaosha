@@ -72,6 +72,8 @@ TRY IT (about 3 minutes)
 6. Hold still for 30 seconds. The result is random: success shows a seal; failure moves the spot and shows its new direction. After two failures the next attempt always succeeds, as the failure screen says.
 
 NOT OBVIOUS FROM THE SCREEN
+- Directions: the compass is read once, just before a scan starts, to name the direction of the spot (north, south...). If no compass reading is available, the app gives the direction relative to where you were facing (front, right...) instead.
+- The first two screenshots show a sample room, as their caption says. The app itself contains no sample room; it only shows rooms you scan.
 - 陰氣曆 (calendar tab) lists 2-3 evenings per week computed from the lunar calendar. Its switch turns local reminders on or off. iOS asks for notification permission once, right after the first scan finishes; the app works the same if you decline.
 
 SUBSCRIPTIONS AND ADS
@@ -80,4 +82,4 @@ SUBSCRIPTIONS AND ADS
 - One subscription, 無限方案 tw.zhaosha.app.full, NT$60/month: unlimited rooms, unlimited rituals, no ads. Restore Purchases (恢復購買) and Manage (管理訂閱) are on the 方案 tab, with links to the Apple EULA and the privacy policy.
 
 CAMERA AND DATA
-Camera and LiDAR data are processed on the device only, to build the 3D room and track the phone's position. No photos or video are saved or uploaded, and there is no face recognition. Names, birth data, room scans and AR maps are stored only on the device. The app has no server. Network: App Store (subscriptions) and Google AdMob (free tier only).
+Camera and LiDAR data are processed on the device only, to build the 3D room and track the phone's position. No photos or video are saved or uploaded, and there is no face recognition. Names, birth data, room scans and AR maps are stored only on the device. The app has no server. Network: App Store (subscriptions), and for the free tier Google AdMob and Google's ad consent service (UMP).
