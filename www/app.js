@@ -541,8 +541,8 @@ function Hunt(id, moved) {
     $('#bar').style.width = lv * 100 + '%';
     $('#word').textContent = lv < 0.25 ? '氣場微弱' : lv < 0.5 ? '陰氣漸濃' : lv < 0.75 ? '寒意逼近' : lv < 0.86 ? '就在附近' : '就在此處';
     $('#lbl').textContent = `煞氣值 ${Math.round(20 + lv * 79)}`;
-    $('#tag').textContent = Tracker.native && !Tracker.ready ? '追蹤不穩：放慢動作、鏡頭別對著白牆' : '尋煞中';
-    if (!arrived && d <= ARRIVE) {
+    $('#tag').textContent = !Tracker.native || Tracker.ready ? '尋煞中' : Tracker.state === 'relocalizing' ? '重新對位中：把鏡頭對回剛才掃描過的地方' : '追蹤不穩：放慢動作、鏡頭別對著白牆';
+    if (!arrived && Tracker.ready && d <= ARRIVE) {   // 相機中斷後位置還沒接回來時不算抵達
       arrived = true; buzz([400, 120, 400, 120, 800]); Sound.bowl(174, 0.6);
       v.setHot(r.hot, true);
       $('#hint').textContent = '找到煞點了！站定，準備鎮煞';

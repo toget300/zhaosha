@@ -9,13 +9,13 @@
 拿起手機，在自己家裡玩一場有儀式感的民俗尋寶遊戲。
 
 ● 3D 雷達掃描
-站在房間裡慢慢轉身，用相機掃過地板、牆面和家具，找煞就把你的房間連同顏色立體重現，再標出陰氣最重的煞點與八卦方位。有光達的 iPhone（Pro 系列）掃出完整立體房間，其他 iPhone 掃成彩色點雲。
+站在房間裡慢慢轉身，用相機掃過地板、牆面和家具，找煞就把你的房間連同顏色立體重現，再標出陰氣最重的煞點與方位。有光達的 iPhone（Pro 系列）掃出完整立體房間，其他 iPhone 掃成彩色點雲。
 
 ● 八字稱骨，選出除靈者
 輸入生辰，換算農曆、四柱八字與袁天罡稱骨的命重。命重三兩八錢以上才壓得住陰氣；太輕，就換家中命格較重的人主法。
 
 ● 跟著聲音尋煞
-雷達隱去位置，只剩聲音：越靠近，低鳴越大、脈衝越急。抵達煞點時手機震動、頌缽響起；找太久，羅盤會顯靈指出方向。
+雷達先隱去煞點，要靠聲音找：越靠近，低鳴越大、脈衝越急。抵達煞點時手機震動、頌缽響起；找太久，羅盤會顯靈指出方向。
 
 ● 定點鎮煞 30 秒
 符令升起、木魚與頌缽聲中保持不動 30 秒。手一晃就要重新凝神。鎮壓失敗時煞氣遁走，畫面告訴你逃往哪個方位，追上去再鎮一次。
@@ -72,12 +72,12 @@ TRY IT (about 3 minutes)
 6. Hold still for 30 seconds. The result is random: success shows a seal; failure moves the spot and shows its new direction. After two failures the next attempt always succeeds, as the failure screen says.
 
 NOT OBVIOUS FROM THE SCREEN
-- Directions: the compass is read once, just before a scan starts, to name the direction of the spot (north, south...). If no compass reading is available, the app gives the direction relative to where you were facing (front, right...) instead.
+- Directions: one compass reading, taken just before a scan starts, is stored with the room on the device and used to name the direction of the spot (north, south...). If no compass reading is available, the app gives the direction relative to where you were facing (front, right...) instead.
 - The first two screenshots show a sample room, as their caption says. The app itself contains no sample room; it only shows rooms you scan.
 - 陰氣曆 (calendar tab) lists 2-3 evenings per week computed from the lunar calendar. Its switch turns local reminders on or off. iOS asks for notification permission once, right after the first scan finishes; the app works the same if you decline.
 
 SUBSCRIPTIONS AND ADS
-- Free: one room and 3 rituals per calendar month, with a Google AdMob banner and an interstitial after a ritual (non-personalised ads, no ATT prompt).
+- Free: one room and 3 rituals per calendar month, with a Google AdMob banner and an interstitial after some rituals, at most one every 3 minutes (non-personalised ads, no ATT prompt).
 - A ritual is counted once when the sound search starts. Retrying after a failure, resuming later or rescanning does not use another one. When all 3 are used, the red button opens the 方案 tab; the scan and the calendar still work.
 - One subscription, 無限方案 tw.zhaosha.app.full, NT$60/month: unlimited rooms, unlimited rituals, no ads. Restore Purchases (恢復購買) and Manage (管理訂閱) are on the 方案 tab, with links to the Apple EULA and the privacy policy.
 
